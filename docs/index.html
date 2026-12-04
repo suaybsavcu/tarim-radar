@@ -3,36 +3,47 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tarım Radar · Parsel Bazlı Sulama Paneli</title>
-<meta name="description" content="Uydu ve hava verisiyle parsel bazlı buğday sulama önerisi.">
+<title>Tarım Radar · Parsel Bazlı Sulama Planlama</title>
+<meta name="description" content="Tarlanı haritada çiz; uydu, hava ve toprak verisiyle buğday sulama planını al.">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5/dist/maplibre-gl.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/inter/index.css">
 <style>
 :root{
   --bg:#0b100d; --panel:#111814; --panel2:#161f1a; --line:#223029; --text:#e8efe9; --muted:#8a9a90;
-  --accent:#7bd389; --accent2:#3fa35a; --ok:#4cc38a; --warn:#f2b84b; --bad:#ef6a5b; --rain:#5aa9e6; --et:#f2b84b;
-  --r:12px;
+  --accent:#7bd389; --accent2:#3fa35a; --ok:#4cc38a; --warn:#f2b84b; --bad:#ef6a5b; --rain:#5aa9e6; --r:12px;
 }
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
   font-family:"Inter Variable",Inter,system-ui,-apple-system,"Segoe UI",sans-serif;font-size:14px;-webkit-font-smoothing:antialiased}
-button{font:inherit;color:inherit}
-.app{display:grid;grid-template-columns:300px 1fr 400px;grid-template-rows:56px 1fr;height:100vh}
-/* üst bar */
+button,input,select{font:inherit;color:inherit}
+.app{display:grid;grid-template-columns:310px 1fr 410px;grid-template-rows:56px 1fr;height:100vh}
 header{grid-column:1/-1;display:flex;align-items:center;gap:16px;padding:0 20px;border-bottom:1px solid var(--line);background:var(--panel)}
 .logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:16px;letter-spacing:-.01em}
 .logo svg{width:26px;height:26px}
 .crumb{color:var(--muted);font-size:13px;padding-left:16px;border-left:1px solid var(--line)}
 .spacer{flex:1}
 .live{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
-.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 0 rgba(76,195,138,.6);animation:pulse 2s infinite}
-@keyframes pulse{70%{box-shadow:0 0 0 8px rgba(76,195,138,0)}100%{box-shadow:0 0 0 0 rgba(76,195,138,0)}}
-/* sol panel */
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);animation:pulse 2s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(76,195,138,.6)}70%{box-shadow:0 0 0 8px rgba(76,195,138,0)}100%{box-shadow:0 0 0 0 rgba(76,195,138,0)}}
 .side{background:var(--panel);border-right:1px solid var(--line);overflow:auto;padding:18px 16px}
 .h{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 10px;font-weight:600}
-.summary{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:22px}
+.tools{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.tbtn{display:flex;align-items:center;justify-content:center;gap:7px;padding:10px 8px;border-radius:10px;border:1px solid var(--line);
+  background:var(--panel2);cursor:pointer;font-size:13px;font-weight:550;transition:.15s}
+.tbtn:hover{border-color:#355042}
+.tbtn.primary{background:#1d3325;border-color:#2f5a3e;color:var(--accent)}
+.tbtn.on{background:var(--accent2);border-color:var(--accent2);color:#06120a}
+.tbtn svg{width:16px;height:16px}
+.search{position:relative;margin-bottom:20px}
+.search input{width:100%;padding:10px 12px 10px 34px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);outline:none}
+.search input:focus{border-color:#355042}
+.search svg{position:absolute;left:11px;top:11px;width:15px;height:15px;color:var(--muted)}
+.sres{position:absolute;left:0;right:0;top:44px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;z-index:5;overflow:hidden;display:none}
+.sres button{display:block;width:100%;text-align:left;padding:9px 12px;border:0;background:transparent;cursor:pointer;font-size:12.5px;color:var(--muted)}
+.sres button:hover{background:#1d2b23;color:var(--text)}
+.summary{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:20px}
 .sbox{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
-.sbox b{display:block;font-size:20px;font-weight:650;letter-spacing:-.02em}
+.sbox b{display:block;font-size:19px;font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .sbox span{font-size:11.5px;color:var(--muted)}
 .plist{display:flex;flex-direction:column;gap:8px}
 .pcard{display:grid;grid-template-columns:4px 1fr auto;gap:12px;align-items:center;text-align:left;width:100%;
@@ -42,57 +53,82 @@ header{grid-column:1/-1;display:flex;align-items:center;gap:16px;padding:0 20px;
 .pcard .bar{height:100%;min-height:34px;border-radius:0 4px 4px 0}
 .pcard .t{font-weight:600}
 .pcard .s{font-size:12px;color:var(--muted);margin-top:2px}
-.pcard .mm{font-weight:650;font-variant-numeric:tabular-nums;text-align:right}
+.pcard .mm{font-weight:650;font-variant-numeric:tabular-nums;text-align:right;font-size:13px}
 .pcard .mm small{display:block;font-size:11px;color:var(--muted);font-weight:500}
-.hint{margin-top:18px;font-size:12.5px;color:var(--muted);line-height:1.5;padding:12px;border:1px dashed var(--line);border-radius:10px}
-.legend{display:flex;flex-direction:column;gap:6px;margin-top:18px;font-size:12.5px;color:var(--muted)}
-.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:8px;vertical-align:-1px}
-/* harita */
+.empty-list{font-size:12.5px;color:var(--muted);line-height:1.55;padding:14px;border:1px dashed var(--line);border-radius:10px}
+.legend{display:flex;gap:12px;flex-wrap:wrap;margin-top:16px;font-size:12px;color:var(--muted)}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:6px}
+.foot{display:flex;gap:8px;margin-top:16px}
+.foot button{flex:1;font-size:12px;padding:8px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--muted);cursor:pointer}
+.foot button:hover{color:var(--text);border-color:#355042}
 .mapwrap{position:relative;min-width:0}
 #map{position:absolute;inset:0}
-.mapbar{position:absolute;top:14px;left:14px;display:flex;gap:6px;z-index:2}
+.mapbar{position:absolute;top:14px;left:14px;display:flex;gap:6px;z-index:2;flex-wrap:wrap}
 .seg{display:flex;background:rgba(17,24,20,.88);backdrop-filter:blur(6px);border:1px solid var(--line);border-radius:10px;padding:3px}
 .seg button{border:0;background:transparent;padding:6px 11px;border-radius:7px;font-size:12.5px;color:var(--muted);cursor:pointer}
 .seg button.on{background:#22332a;color:var(--text)}
+.drawbar{position:absolute;top:60px;left:50%;transform:translateX(-50%);z-index:3;display:none;align-items:center;gap:10px;
+  background:rgba(17,24,20,.94);border:1px solid #2f5a3e;border-radius:12px;padding:8px 8px 8px 14px;backdrop-filter:blur(6px);box-shadow:0 8px 30px rgba(0,0,0,.4)}
+.drawbar.show{display:flex}
+.drawbar .info{font-size:12.5px;color:var(--muted);white-space:nowrap}
+.drawbar .info b{color:var(--text);font-variant-numeric:tabular-nums}
+.drawbar button{white-space:nowrap;border:1px solid var(--line);background:#1a2420;border-radius:8px;padding:6px 11px;cursor:pointer;font-size:12.5px}
+.drawbar button.ok{background:var(--accent2);border-color:var(--accent2);color:#06120a;font-weight:650}
 .toast{position:absolute;bottom:46px;left:50%;transform:translateX(-50%);z-index:2;background:rgba(17,24,20,.9);
   border:1px solid var(--line);padding:8px 14px;border-radius:999px;font-size:12.5px;color:var(--muted);backdrop-filter:blur(6px);white-space:nowrap}
+.toast:empty{display:none}
 .plabel{background:rgba(11,16,13,.86);border:1px solid rgba(255,255,255,.12);color:#fff;padding:4px 9px;border-radius:8px;
   font-size:12px;font-weight:600;white-space:nowrap;cursor:pointer;display:flex;gap:6px;align-items:center}
 .plabel i{width:8px;height:8px;border-radius:50%}
 .pin{width:16px;height:16px;border-radius:50%;background:#fff;border:4px solid var(--accent2);box-shadow:0 2px 10px rgba(0,0,0,.5)}
-/* sağ panel */
 .detail{background:var(--panel);border-left:1px solid var(--line);overflow:auto;padding:20px}
 .dtitle{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
 .dtitle h2{margin:0;font-size:20px;letter-spacing:-.02em}
 .meta{color:var(--muted);font-size:12.5px;margin-top:4px;line-height:1.5}
-.tag{display:inline-block;font-size:11.5px;padding:3px 8px;border-radius:999px;background:#1d2b23;color:var(--accent);border:1px solid #2b4235}
-.reco{margin:18px 0;border-radius:var(--r);padding:16px;border:1px solid var(--line);background:linear-gradient(160deg,#17231c,#121a15)}
+.tag{display:inline-block;font-size:11.5px;padding:3px 8px;border-radius:999px;background:#1d2b23;color:var(--accent);border:1px solid #2b4235;white-space:nowrap}
+.tabs{display:flex;gap:4px;margin:16px 0;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:3px}
+.tabs button{flex:1;border:0;background:transparent;padding:7px;border-radius:7px;font-size:12.5px;color:var(--muted);cursor:pointer;font-weight:550}
+.tabs button.on{background:#22332a;color:var(--text)}
+.reco{margin-bottom:14px;border-radius:var(--r);padding:16px;border:1px solid var(--line);background:linear-gradient(160deg,#17231c,#121a15)}
 .reco .lbl{font-size:12px;color:var(--muted)}
-.reco .big{display:flex;align-items:baseline;gap:8px;margin:6px 0 4px}
-.reco .big b{font-size:40px;letter-spacing:-.03em;font-weight:700;font-variant-numeric:tabular-nums}
+.reco .big{display:flex;align-items:baseline;gap:8px;margin:6px 0 4px;flex-wrap:wrap}
+.reco .big>b{font-size:38px;letter-spacing:-.03em;font-weight:700;font-variant-numeric:tabular-nums}
 .reco .big span{color:var(--muted)}
 .reco .verdict{font-weight:650;font-size:15px}
-.reco .why{font-size:12.5px;color:var(--muted);margin-top:8px;line-height:1.5}
+.reco .why{font-size:12.5px;color:var(--muted);margin-top:8px;line-height:1.55}
 .kpis{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .kpi{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:11px 12px}
-.kpi>span{font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:6px}
+.kpi>span{font-size:11.5px;color:var(--muted);display:block}
 .kpi b{display:block;font-size:18px;margin-top:4px;font-weight:650;font-variant-numeric:tabular-nums}
 .kpi b small{font-size:12px;color:var(--muted);font-weight:500}
-.arrow{display:inline-block;transition:transform .3s}
-.chartbox{margin-top:18px;background:var(--panel2);border:1px solid var(--line);border-radius:var(--r);padding:12px}
-.chartbox .h{margin-bottom:8px}
-.chartbox canvas{width:100%!important;height:190px!important}
-.btn{margin-top:14px;width:100%;padding:10px;border-radius:10px;border:1px solid #2b4235;background:#1a2a20;color:var(--accent);cursor:pointer;font-weight:600}
+.arrow{display:inline-block}
+.chartbox{margin-top:14px;background:var(--panel2);border:1px solid var(--line);border-radius:var(--r);padding:12px}
+.chartbox canvas{width:100%!important;height:200px!important}
+.timeline{display:flex;flex-direction:column;gap:6px}
+.timeline div{display:flex;justify-content:space-between;font-size:12.5px;padding:7px 10px;border-radius:8px;background:#141d18;border:1px solid var(--line)}
+.timeline b{color:var(--warn);font-variant-numeric:tabular-nums}
+.form{display:flex;flex-direction:column;gap:12px}
+.form label{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--muted)}
+.form input,.form select{padding:9px 11px;border-radius:9px;border:1px solid var(--line);background:var(--panel2);outline:none;color:var(--text)}
+.form input:focus,.form select:focus{border-color:#355042}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.btn{width:100%;padding:10px;border-radius:10px;border:1px solid #2b4235;background:#1a2a20;color:var(--accent);cursor:pointer;font-weight:600}
 .btn:hover{background:#203428}
+.btn.danger{background:transparent;border-color:#4a2a27;color:#ef8a7d}
 .note{font-size:11.5px;color:var(--muted);line-height:1.55;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
-.empty{color:var(--muted);text-align:center;padding:60px 20px;line-height:1.6}
+.welcome{padding:6px 2px;line-height:1.6}
+.welcome h2{margin:0 0 8px;font-size:20px;letter-spacing:-.02em}
+.welcome ol{padding-left:18px;color:var(--muted);margin:14px 0}
+.welcome li{margin-bottom:8px}
+.welcome li b{color:var(--text)}
 .skel{height:14px;border-radius:6px;background:linear-gradient(90deg,#1a231e,#223029,#1a231e);background-size:200% 100%;animation:sk 1.2s infinite}
 @keyframes sk{to{background-position:-200% 0}}
 .maplibregl-ctrl-group{background:rgba(17,24,20,.9)!important;border:1px solid var(--line)}
 .maplibregl-ctrl-group button span{filter:invert(1)}
 .maplibregl-ctrl-attrib{background:rgba(11,16,13,.7)!important;color:#9aa}
 .maplibregl-ctrl-attrib a{color:#bcc}
-@media (max-width:1100px){.app{grid-template-columns:1fr;grid-template-rows:56px 55vh auto auto;height:auto}
+.maplibregl-ctrl-scale{background:rgba(11,16,13,.7);color:#cdd;border-color:#9aa}
+@media (max-width:1150px){.app{grid-template-columns:1fr;grid-template-rows:56px 60vh auto auto;height:auto}
   .side{order:3;border-right:0}.detail{order:2;border-left:0}.mapwrap{order:1}}
 </style>
 </head>
@@ -105,27 +141,48 @@ header{grid-column:1/-1;display:flex;align-items:center;gap:16px;padding:0 20px;
         <path d="M16 15c-3.5 0-5.5-2-5.5-5.5 3.5 0 5.5 2 5.5 5.5Zm0 4c3.5 0 5.5-2 5.5-5.5-3.5 0-5.5 2-5.5 5.5Zm0 2c-3 0-5-1.8-5-4.8 3 0 5 1.8 5 4.8Z" fill="#7bd389"/></svg>
       Tarım Radar
     </div>
-    <div class="crumb">Buğday · Diyarbakır pilot bölgesi</div>
+    <div class="crumb">Buğday sulama planlama · Diyarbakır</div>
     <div class="spacer"></div>
     <div class="live"><span class="dot"></span><span id="saat">Canlı veri</span></div>
   </header>
 
   <aside class="side">
-    <p class="h">Bölge özeti · önümüzdeki 7 gün</p>
-    <div class="summary">
-      <div class="sbox"><b id="sParsel">–</b><span>parsel</span></div>
-      <div class="sbox"><b id="sSula">–</b><span>sulama gereken</span></div>
-      <div class="sbox"><b id="sYagis">–</b><span>ort. yağış (mm)</span></div>
-      <div class="sbox"><b id="sSu">–</b><span>toplam su (m³)</span></div>
+    <p class="h">Araçlar</p>
+    <div class="tools">
+      <button class="tbtn primary" id="cizCokgen" title="Köşelere tek tek tıkla">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 18 7 5l11 3 2 10z"/></svg>Tarla çiz</button>
+      <button class="tbtn primary" id="cizKare" title="İki köşeye tıkla">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="5" width="16" height="14" rx="1"/></svg>Kare çiz</button>
+      <button class="tbtn" id="konumum">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg>Konumum</button>
+      <button class="tbtn" id="noktaMod">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>Nokta analizi</button>
     </div>
-    <p class="h">Parseller</p>
+    <div class="search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="ara" placeholder="Köy, ilçe veya koordinat ara…" autocomplete="off">
+      <div class="sres" id="sres"></div>
+    </div>
+
+    <p class="h">Özet · önümüzdeki 7 gün</p>
+    <div class="summary">
+      <div class="sbox"><b id="sParsel">0</b><span>parsel</span></div>
+      <div class="sbox"><b id="sAlan">0</b><span>toplam alan (dekar)</span></div>
+      <div class="sbox"><b id="sSula">–</b><span>sulama gereken</span></div>
+      <div class="sbox"><b id="sSu">–</b><span>bu hafta su (m³)</span></div>
+    </div>
+
+    <p class="h">Parsellerim</p>
     <div class="plist" id="plist"></div>
     <div class="legend">
-      <div><i style="background:var(--ok)"></i>Sulama gerekmiyor</div>
-      <div><i style="background:var(--warn)"></i>İzle (hafif açık)</div>
-      <div><i style="background:var(--bad)"></i>Sula</div>
+      <span><i style="background:var(--ok)"></i>Gerek yok</span>
+      <span><i style="background:var(--warn)"></i>İzle</span>
+      <span><i style="background:var(--bad)"></i>Sula</span>
     </div>
-    <div class="hint"><b style="color:var(--text)">İpucu:</b> Haritada herhangi bir tarlaya tıkla. O nokta için hava, toprak nemi ve sulama ihtiyacı anında hesaplanır.</div>
+    <div class="foot">
+      <button id="disaAktar">GeoJSON indir</button>
+      <button id="ornekYukle">Örnek tarla ekle</button>
+    </div>
   </aside>
 
   <div class="mapwrap">
@@ -140,334 +197,536 @@ header{grid-column:1/-1;display:flex;align-items:center;gap:16px;padding:0 20px;
         <button data-v="2d">2B</button>
       </div>
     </div>
+    <div class="drawbar" id="drawbar">
+      <div class="info" id="drawinfo">Köşelere tıkla</div>
+      <button id="geriAl">Geri al</button>
+      <button id="iptal">İptal</button>
+      <button class="ok" id="bitir">Bitir</button>
+    </div>
     <div class="toast" id="toast">Dünya yükleniyor…</div>
   </div>
 
-  <section class="detail" id="detail">
-    <div class="empty">Bir parsel seç ya da haritada bir noktaya tıkla.</div>
-  </section>
+  <section class="detail" id="detail"></section>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5/dist/maplibre-gl.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
 <script>
-/* ---------- Ayarlar ---------- */
-const PARSELLER = [
-  { id: "bismil-01", ad: "Bismil Ovası 01", ilce: "Bismil", enlem: 37.86, boylam: 40.62, alan_da: 40 },
-  { id: "cinar-02",  ad: "Çınar 02",        ilce: "Çınar",  enlem: 37.73, boylam: 40.42, alan_da: 25 },
-  { id: "silvan-03", ad: "Silvan Ovası 03", ilce: "Silvan", enlem: 38.10, boylam: 40.95, alan_da: 18 },
-];
-const RENK = { ok: "#4cc38a", warn: "#f2b84b", bad: "#ef6a5b" };
+/* ===== 1. Tarım modeli (FAO-56) ===== */
+const TOPRAK = {   // 1 m toprağın tuttuğu kullanılabilir su (mm)
+  kumlu:       { ad: "Kumlu",       taw: 70 },
+  tinli:       { ad: "Tınlı",       taw: 140 },
+  killi_tinli: { ad: "Killi-tınlı", taw: 160 },
+  killi:       { ad: "Killi",       taw: 180 },
+};
+const YONTEM = {   // sulama randımanı
+  damla:      { ad: "Damla",         ver: 0.90 },
+  yagmurlama: { ad: "Yağmurlama",    ver: 0.75 },
+  salma:      { ad: "Salma (karık)", ver: 0.55 },
+};
+const KOK_DERINLIK = 1.0, P_ORAN = 0.55, ETKILI_YAGIS = 0.8;
+const RENK = { ok: "#4cc38a", warn: "#f2b84b", bad: "#ef6a5b", yok: "#6b7d72" };
 
-// Diyarbakır kışlık buğday: aya göre gelişim dönemi ve bitki katsayısı (FAO-56 yaklaşık)
-function donem(tarih = new Date()) {
-  const ay = tarih.getMonth() + 1;
-  if (ay >= 11 || ay <= 2) return { ad: "Kardeşlenme (kış)", kc: 0.4 };
-  if (ay === 3) return { ad: "Sapa kalkma", kc: 0.75 };
-  if (ay === 4) return { ad: "Başaklanma", kc: 1.1 };
-  if (ay === 5) return { ad: "Çiçeklenme · dane dolumu", kc: 1.15 };
-  if (ay === 6) return { ad: "Olgunlaşma", kc: 0.4 };
-  return { ad: "Hasat sonrası", kc: 0 };
+// Kışlık buğday gelişim dönemleri (ekimden sonraki gün)
+function gelisim(ekim, tarih) {
+  const g = Math.floor((tarih - ekim) / 864e5);
+  if (g < 0 || g > 240) return { ad: "Ekim öncesi / hasat sonrası", kc: 0 };
+  if (g < 30)  return { ad: "Çimlenme · çıkış", kc: 0.4 };
+  if (g < 120) return { ad: "Kardeşlenme (kış)", kc: 0.4 };
+  if (g < 180) return { ad: "Sapa kalkma", kc: 0.4 + 0.75 * (g - 120) / 60 };
+  if (g < 220) return { ad: "Başaklanma · dane dolumu", kc: 1.15 };
+  return { ad: "Olgunlaşma", kc: 1.15 - 0.85 * (g - 220) / 20 };
+}
+function ekimTarihi(ekim, ref = new Date()) {   // ekim: "AA-GG"
+  const [a, g] = ekim.split("-").map(Number);
+  let yil = ref.getFullYear();
+  if (ref.getMonth() + 1 < 8) yil -= 1;
+  return new Date(yil, a - 1, g);
 }
 
-/* ---------- Veri ---------- */
+/* ===== 2. Veri (Open-Meteo) ===== */
 const onbellek = new Map();
-async function veriGetir(enlem, boylam) {
-  const anahtar = enlem.toFixed(3) + "," + boylam.toFixed(3);
-  if (onbellek.has(anahtar)) return onbellek.get(anahtar);
-  const url = "https://api.open-meteo.com/v1/forecast?latitude=" + enlem + "&longitude=" + boylam +
-    "&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,et0_fao_evapotranspiration,wind_speed_10m_max,wind_direction_10m_dominant" +
-    "&hourly=soil_moisture_9_to_27cm&past_days=7&forecast_days=7&timezone=Europe%2FIstanbul";
-  const p = fetch(url).then(r => { if (!r.ok) throw new Error("API"); return r.json(); }).then(analiz);
-  onbellek.set(anahtar, p);
-  return p;
+function getir(k, url) {
+  if (!onbellek.has(k)) onbellek.set(k, fetch(url).then(r => { if (!r.ok) throw new Error(url); return r.json(); })
+    .catch(e => { onbellek.delete(k); throw e; }));
+  return onbellek.get(k);
 }
+const yv = (x) => (+x).toFixed(3);
+const tahminGetir = (lat, lon) => getir("t" + yv(lat) + yv(lon),
+  `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
+  "&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,et0_fao_evapotranspiration,wind_speed_10m_max,wind_direction_10m_dominant" +
+  "&hourly=soil_moisture_9_to_27cm&past_days=7&forecast_days=7&timezone=Europe%2FIstanbul");
+const arsivGetir = (lat, lon, bas, son) => getir("a" + yv(lat) + yv(lon) + bas + son,
+  `https://archive-api.open-meteo.com/v1/archive?latitude=${lat}&longitude=${lon}&start_date=${bas}&end_date=${son}` +
+  "&daily=et0_fao_evapotranspiration,precipitation_sum&timezone=Europe%2FIstanbul");
+const iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 
-function analiz(v) {
-  const d = v.daily, bugun = new Date().toISOString().slice(0, 10);
-  const i0 = Math.max(0, d.time.indexOf(bugun));
+function haftalik(p, v) {
+  const d = v.daily, i0 = Math.max(0, d.time.indexOf(iso(new Date())));
   const ileri = (k) => d[k].slice(i0, i0 + 7);
   const top = (a) => a.reduce((s, x) => s + (x || 0), 0);
-  const dn = donem();
-  const et0 = top(ileri("et0_fao_evapotranspiration"));
-  const etc = et0 * dn.kc;
+  const ekim = ekimTarihi(p.ekim);
+  const kc = d.time.map(t => gelisim(ekim, new Date(t + "T12:00")).kc);
+  const etc = ileri("et0_fao_evapotranspiration").reduce((s, x, i) => s + (x || 0) * kc[i0 + i], 0);
   const yagis = top(ileri("precipitation_sum"));
-  const etkiliYagis = yagis * 0.8;
-  const ihtiyac = Math.max(0, etc - etkiliYagis);
-  // Şu anki saate en yakın kök bölgesi toprak nemi
+  const net = Math.max(0, etc - yagis * ETKILI_YAGIS);
+  const dn = gelisim(ekim, new Date());
   const h = v.hourly, simdi = Date.now();
   let ni = 0, en = Infinity;
   h.time.forEach((t, i) => { const f = Math.abs(new Date(t).getTime() - simdi); if (f < en && h.soil_moisture_9_to_27cm[i] != null) { en = f; ni = i; } });
-  const nem = h.soil_moisture_9_to_27cm[ni];
-  const durum = ihtiyac < 3 ? "ok" : ihtiyac < 15 ? "warn" : "bad";
   return {
-    gunler: d.time, i0, dn, et0, etc, yagis, etkiliYagis, ihtiyac, nem, durum,
+    gunler: d.time, i0, dn, etc, yagis, net, brut: net / YONTEM[p.yontem].ver, nem: h.soil_moisture_9_to_27cm[ni],
+    durum: dn.kc === 0 ? "yok" : net < 3 ? "ok" : net < 15 ? "warn" : "bad",
     tmax: Math.max(...ileri("temperature_2m_max")), tmin: Math.min(...ileri("temperature_2m_min")),
     ruzgar: Math.max(...ileri("wind_speed_10m_max")), yon: d.wind_direction_10m_dominant[i0],
-    seriYagis: d.precipitation_sum, seriEtc: d.et0_fao_evapotranspiration.map(x => +(x * dn.kc).toFixed(2)),
+    seriYagis: d.precipitation_sum, seriEtc: d.et0_fao_evapotranspiration.map((x, i) => +((x || 0) * kc[i]).toFixed(2)),
   };
 }
 
-/* ---------- Sezon modeli: FAO-56 günlük toprak su dengesi ---------- */
-// Varsayımlar: kök derinliği 1 m, killi-tınlı toprak (150 mm/m) → TAW 150 mm,
-// p = 0.55 → RAW ≈ 82 mm. Su açığı RAW'ı geçince toprak tarla kapasitesine kadar sulanır.
-const SEZON = { bas: "2025-11-01", son: "2026-06-30", ad: "Kasım 2025 – Haziran 2026" };
-const TAW = 150, RAW = 0.55 * TAW;
-const sezonOnbellek = new Map();
-
-function sezonVerisi(enlem, boylam) {
-  const anahtar = enlem.toFixed(2) + "," + boylam.toFixed(2);
-  if (!sezonOnbellek.has(anahtar)) {
-    const url = "https://archive-api.open-meteo.com/v1/archive?latitude=" + enlem + "&longitude=" + boylam +
-      "&start_date=" + SEZON.bas + "&end_date=" + SEZON.son +
-      "&daily=et0_fao_evapotranspiration,precipitation_sum&timezone=Europe%2FIstanbul";
-    sezonOnbellek.set(anahtar, fetch(url).then(r => { if (!r.ok) throw new Error("arsiv"); return r.json(); }).then(suDengesi));
-  }
-  return sezonOnbellek.get(anahtar);
-}
-
-function suDengesi(v) {
-  const d = v.daily;
-  let acik = 0; // kök bölgesindeki su açığı (mm), sezon başında toprak dolu kabul edilir
+// Geçen sezon: günlük toprak su dengesi simülasyonu
+async function sezon(p) {
+  const b = new Date();
+  const ekim = ekimTarihi(p.ekim, new Date(b.getFullYear() - 1, b.getMonth(), b.getDate()));
+  const hasat = new Date(ekim.getTime() + 240 * 864e5), sinir = new Date(b.getTime() - 6 * 864e5);
+  const v = await arsivGetir(p.lat, p.lon, iso(ekim), iso(hasat < sinir ? hasat : sinir));
+  const TAW = TOPRAK[p.toprak].taw * KOK_DERINLIK, RAW = P_ORAN * TAW, ver = YONTEM[p.yontem].ver;
+  let acik = 0, topEtc = 0, topYagis = 0, topNet = 0;
   const aylar = {}, sulamalar = [];
-  let topEtc = 0, topYagis = 0, topSulama = 0;
-  d.time.forEach((t, i) => {
-    const kc = donem(new Date(t)).kc;
-    const etc = (d.et0_fao_evapotranspiration[i] || 0) * kc;
-    const yagis = (d.precipitation_sum[i] || 0) * 0.8;
+  v.daily.time.forEach((t, i) => {
+    const kc = gelisim(ekim, new Date(t + "T12:00")).kc;
+    const etc = (v.daily.et0_fao_evapotranspiration[i] || 0) * kc;
+    const yagis = (v.daily.precipitation_sum[i] || 0) * ETKILI_YAGIS;
     acik = Math.max(0, acik + etc - yagis);
-    let sulama = 0;
-    if (acik > RAW) { sulama = acik; acik = 0; sulamalar.push({ tarih: t, mm: sulama }); }
+    let net = 0;
+    if (acik > RAW) { net = acik; acik = 0; sulamalar.push({ tarih: t, net, brut: net / ver }); }
     const ay = t.slice(0, 7);
     aylar[ay] ??= { etc: 0, yagis: 0, sulama: 0 };
-    aylar[ay].etc += etc; aylar[ay].yagis += yagis; aylar[ay].sulama += sulama;
-    topEtc += etc; topYagis += yagis; topSulama += sulama;
+    aylar[ay].etc += etc; aylar[ay].yagis += yagis; aylar[ay].sulama += net / ver;
+    topEtc += etc; topYagis += yagis; topNet += net;
   });
-  return { aylar, sulamalar, topEtc, topYagis, topSulama };
+  return { ekim, TAW, RAW, aylar, sulamalar, topEtc, topYagis, topNet, topBrut: topNet / ver };
 }
 
-/* ---------- Harita ---------- */
-const kutu = (p) => {
-  const a = 0.0045, b = 0.006;
-  return [[[p.boylam - b, p.enlem - a], [p.boylam + b, p.enlem - a], [p.boylam + b, p.enlem + a], [p.boylam - b, p.enlem + a], [p.boylam - b, p.enlem - a]]];
-};
+/* ===== 3. Geometri ===== */
+const RY = 6378137, rad = Math.PI / 180;
+function alanM2(h) {
+  let t = 0;
+  for (let i = 0; i < h.length; i++) {
+    const [x1, y1] = h[i], [x2, y2] = h[(i + 1) % h.length];
+    t += (x2 - x1) * rad * (2 + Math.sin(y1 * rad) + Math.sin(y2 * rad));
+  }
+  return Math.abs(t * RY * RY / 2);
+}
+const merkez = (h) => [h.reduce((s, p) => s + p[0], 0) / h.length, h.reduce((s, p) => s + p[1], 0) / h.length];
+const dekar = (h) => alanM2(h) / 1000;
+
+/* ===== 4. Parsel deposu ===== */
+let PARSELLER = [];
+try { PARSELLER = JSON.parse(localStorage.getItem("tr-parseller-v2") || "[]"); } catch {}
+const kaydet = () => { try { localStorage.setItem("tr-parseller-v2", JSON.stringify(PARSELLER.map(({ sonuc, hata, ...r }) => r))); } catch {} };
+function yeniParsel(halka, ad) {
+  const [lon, lat] = merkez(halka);
+  return { id: "p" + Date.now(), ad, halka, lat: +lat.toFixed(5), lon: +lon.toFixed(5),
+    alan: +dekar(halka).toFixed(1), toprak: "killi_tinli", yontem: "yagmurlama", ekim: "11-01" };
+}
+
+/* ===== 5. Harita ===== */
+const $ = (id) => document.getElementById(id);
 const harita = new maplibregl.Map({
-  container: "map",
-  attributionControl: { compact: true },
-  center: [40.6, 37.9], zoom: 1.6, pitch: 0,
+  container: "map", attributionControl: { compact: true }, doubleClickZoom: false,
+  center: [40.6, 37.9], zoom: 1.6,
   style: {
-    version: 8,
-    projection: { type: "globe" },
+    version: 8, projection: { type: "globe" },
     sky: { "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 1, 6, 0.4, 10, 0] },
     sources: {
-      esri: { type: "raster", tileSize: 256, maxzoom: 18, attribution: "Uydu: Esri, Maxar, Earthstar Geographics",
+      esri: { type: "raster", tileSize: 256, maxzoom: 19, attribution: "Uydu: Esri, Maxar, Earthstar Geographics",
         tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"] },
-      s2: { type: "raster", tileSize: 256, maxzoom: 15,
-        attribution: "Sentinel-2 cloudless 2023 by EOX (modified Copernicus Sentinel data)",
+      s2: { type: "raster", tileSize: 256, maxzoom: 15, attribution: "Sentinel-2 cloudless 2023 by EOX (modified Copernicus Sentinel data)",
         tiles: ["https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2023_3857/default/g/{z}/{y}/{x}.jpg"] },
-      etiket: { type: "raster", tileSize: 256, maxzoom: 18,
+      etiket: { type: "raster", tileSize: 256, maxzoom: 19,
         tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"] },
       dem: { type: "raster-dem", encoding: "terrarium", tileSize: 256, maxzoom: 14, attribution: "Yükseklik: Mapzen Terrain Tiles",
         tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"] },
       parsel: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+      cizim: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
     },
     layers: [
       { id: "esri", type: "raster", source: "esri" },
       { id: "s2", type: "raster", source: "s2", layout: { visibility: "none" } },
-      { id: "etiket", type: "raster", source: "etiket", paint: { "raster-opacity": 0.85 } },
-      { id: "parsel-dolgu", type: "fill", source: "parsel", paint: { "fill-color": ["get", "renk"], "fill-opacity": 0.28 } },
+      { id: "etiket", type: "raster", source: "etiket", paint: { "raster-opacity": 0.8 } },
+      { id: "parsel-dolgu", type: "fill", source: "parsel", paint: { "fill-color": ["get", "renk"], "fill-opacity": ["case", ["get", "secili"], 0.35, 0.22] } },
       { id: "parsel-cizgi", type: "line", source: "parsel", paint: { "line-color": ["get", "renk"], "line-width": ["case", ["get", "secili"], 3.5, 2] } },
+      { id: "cizim-dolgu", type: "fill", source: "cizim", filter: ["==", "$type", "Polygon"], paint: { "fill-color": "#7bd389", "fill-opacity": 0.2 } },
+      { id: "cizim-cizgi", type: "line", source: "cizim", filter: ["!=", "$type", "Point"], paint: { "line-color": "#ffffff", "line-width": 2, "line-dasharray": [2, 1.5] } },
+      { id: "cizim-nokta", type: "circle", source: "cizim", filter: ["==", "$type", "Point"],
+        paint: { "circle-radius": 5, "circle-color": "#ffffff", "circle-stroke-color": "#3fa35a", "circle-stroke-width": 2.5 } },
     ],
   },
 });
 harita.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
+harita.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-right");
 
-let secili = null, ozelNokta = null, grafik = null, grafik2 = null, detayNo = 0;
+let secili = null, noktaPin = null, grafik = null, detayNo = 0, aktifSekme = "hafta";
+const etiketler = new Map();
+const sinirlar = (n) => n.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(n[0], n[0]));
 
-function parselKatmaniniGuncelle() {
-  harita.getSource("parsel")?.setData({
-    type: "FeatureCollection",
-    features: PARSELLER.map(p => ({ type: "Feature", properties: { id: p.id, renk: RENK[p.sonuc?.durum] || "#9fb", secili: p.id === secili },
-      geometry: { type: "Polygon", coordinates: kutu(p) } })),
+function parselKatmani() {
+  harita.getSource("parsel")?.setData({ type: "FeatureCollection", features: PARSELLER.map(p => ({
+    type: "Feature", properties: { id: p.id, renk: RENK[p.sonuc?.durum] || "#9fb", secili: p.id === secili },
+    geometry: { type: "Polygon", coordinates: [[...p.halka, p.halka[0]]] } })) });
+  etiketler.forEach((m, id) => { if (!PARSELLER.find(p => p.id === id)) { m.remove(); etiketler.delete(id); } });
+  PARSELLER.forEach(p => {
+    let m = etiketler.get(p.id);
+    if (!m) {
+      const el = document.createElement("div"); el.className = "plabel";
+      el.onclick = (e) => { e.stopPropagation(); if (!cizimModu) parselSec(p.id); };
+      m = new maplibregl.Marker({ element: el, anchor: "center" }).setLngLat([p.lon, p.lat]).addTo(harita);
+      etiketler.set(p.id, m);
+    }
+    m.getElement().innerHTML = `<i style="background:${RENK[p.sonuc?.durum] || "#9fb"}"></i>${kacis(p.ad)}`;
   });
 }
+const ipucu = () => $("toast").textContent = PARSELLER.length
+  ? "Bir parsele tıkla ya da yeni tarla çiz"
+  : "Başlamak için soldan “Tarla çiz” seç ve tarlanın köşelerine tıkla";
 
-harita.on("load", async () => {
-  harita.setTerrain({ source: "dem", exaggeration: 1.4 });
-  document.getElementById("toast").textContent = "Diyarbakır'a yaklaşılıyor…";
-  setTimeout(() => harita.flyTo({ center: [40.68, 37.92], zoom: 9.2, pitch: 55, bearing: -15, duration: 4500, essential: true }), 600);
-  harita.once("moveend", () => document.getElementById("toast").textContent = "Bir parsele ya da herhangi bir noktaya tıkla");
-
-  PARSELLER.forEach(p => {
-    const el = document.createElement("div");
-    el.className = "plabel"; el.innerHTML = `<i style="background:#9fb"></i>${p.ad}`;
-    el.onclick = (e) => { e.stopPropagation(); parselSec(p.id); };
-    p.etiket = el;
-    new maplibregl.Marker({ element: el, anchor: "bottom", offset: [0, -14] }).setLngLat([p.boylam, p.enlem]).addTo(harita);
-  });
-  parselKatmaniniGuncelle();
-  await Promise.all(PARSELLER.map(async p => {
-    try { p.sonuc = await veriGetir(p.enlem, p.boylam); } catch { p.hata = true; }
-  }));
-  listeCiz(); ozetCiz(); parselKatmaniniGuncelle();
+harita.on("load", () => {
+  harita.setTerrain({ source: "dem", exaggeration: 1.3 });
+  parselKatmani();
+  setTimeout(() => {
+    if (PARSELLER.length) harita.fitBounds(sinirlar(PARSELLER.flatMap(p => p.halka)), { padding: 120, pitch: 50, bearing: -15, duration: 4500, maxZoom: 15 });
+    else harita.flyTo({ center: [40.62, 37.86], zoom: 13.5, pitch: 50, bearing: -15, duration: 4500, essential: true });
+  }, 500);
+  harita.once("moveend", ipucu);
+  hepsiniHesapla();
 });
 
-harita.on("click", "parsel-dolgu", (e) => { e.preventDefault(); parselSec(e.features[0].properties.id); });
+/* ===== 6. Çizim ===== */
+let cizimModu = null, cizimNoktalari = [], fareNoktasi = null, noktaModu = false;
+function cizimBaslat(mod) {
+  if (cizimModu === mod) return cizimBitir(false);
+  cizimModu = mod; cizimNoktalari = []; fareNoktasi = null;
+  noktaModu = false; $("noktaMod").classList.remove("on");
+  $("cizCokgen").classList.toggle("on", mod === "cokgen");
+  $("cizKare").classList.toggle("on", mod === "kare");
+  $("drawbar").classList.add("show"); $("bitir").style.display = mod === "kare" ? "none" : "";
+  $("toast").textContent = mod === "kare" ? "Esc: iptal" : "Esc: iptal · Enter: bitir · Backspace: son noktayı sil";
+  harita.getCanvas().style.cursor = "crosshair";
+  cizimGuncelle();
+  if (harita.getZoom() < 12) harita.easeTo({ zoom: 14, duration: 800 });
+}
+const karedenHalka = (a, b) => [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]];
+function aktifHalka() {
+  if (cizimModu === "kare") return cizimNoktalari.length === 1 && fareNoktasi ? karedenHalka(cizimNoktalari[0], fareNoktasi) : null;
+  const h = fareNoktasi ? [...cizimNoktalari, fareNoktasi] : cizimNoktalari;
+  return h.length >= 3 ? h : null;
+}
+function cizimGuncelle() {
+  const f = [], h = aktifHalka();
+  if (h) f.push({ type: "Feature", geometry: { type: "Polygon", coordinates: [[...h, h[0]]] } });
+  else if (cizimNoktalari.length && fareNoktasi) f.push({ type: "Feature", geometry: { type: "LineString", coordinates: [...cizimNoktalari, fareNoktasi] } });
+  cizimNoktalari.forEach(c => f.push({ type: "Feature", geometry: { type: "Point", coordinates: c } }));
+  harita.getSource("cizim")?.setData({ type: "FeatureCollection", features: f });
+  const bilgi = h ? `<b>${dekar(h).toFixed(1)} dekar</b> · ${(alanM2(h) / 1e4).toFixed(2)} ha` : "";
+  $("drawinfo").innerHTML = cizimModu === "kare"
+    ? (cizimNoktalari.length ? bilgi + " · karşı köşeye tıkla" : "Tarlanın bir köşesine tıkla")
+    : (cizimNoktalari.length < 3 ? `Köşelere tıkla (${cizimNoktalari.length} nokta) ${bilgi}` : bilgi + " · ilk noktaya tıkla ya da Bitir");
+}
+function cizimBitir(tamam) {
+  const h = cizimModu === "kare" ? (cizimNoktalari.length === 2 ? karedenHalka(...cizimNoktalari) : null)
+                                 : (cizimNoktalari.length >= 3 ? cizimNoktalari : null);
+  cizimModu = null; cizimNoktalari = []; fareNoktasi = null;
+  $("cizCokgen").classList.remove("on"); $("cizKare").classList.remove("on");
+  $("drawbar").classList.remove("show"); harita.getCanvas().style.cursor = "";
+  harita.getSource("cizim").setData({ type: "FeatureCollection", features: [] });
+  if (tamam && h && dekar(h) >= 0.2) {
+    const p = yeniParsel(h, "Tarla " + (PARSELLER.length + 1));
+    PARSELLER.push(p); kaydet(); parselKatmani(); listeCiz(); ozetCiz();
+    hesapla(p); parselSec(p.id, "bilgi");
+  }
+  ipucu();
+  if (tamam && h && dekar(h) < 0.2) $("toast").textContent = "Alan çok küçük, tekrar dene";
+}
+$("cizCokgen").onclick = () => cizimBaslat("cokgen");
+$("cizKare").onclick = () => cizimBaslat("kare");
+$("bitir").onclick = () => cizimBitir(true);
+$("iptal").onclick = () => cizimBitir(false);
+$("geriAl").onclick = () => { cizimNoktalari.pop(); cizimGuncelle(); };
+document.addEventListener("keydown", (e) => {
+  if (!cizimModu || /INPUT|SELECT/.test(document.activeElement.tagName)) return;
+  if (e.key === "Escape") cizimBitir(false);
+  if (e.key === "Enter") cizimBitir(true);
+  if (e.key === "Backspace") { cizimNoktalari.pop(); cizimGuncelle(); }
+});
+harita.on("mousemove", (e) => { if (cizimModu) { fareNoktasi = [e.lngLat.lng, e.lngLat.lat]; cizimGuncelle(); } });
+
+/* ===== 7. Tıklamalar ===== */
+$("noktaMod").onclick = () => {
+  if (cizimModu) cizimBitir(false);
+  noktaModu = !noktaModu; $("noktaMod").classList.toggle("on", noktaModu);
+  harita.getCanvas().style.cursor = noktaModu ? "crosshair" : "";
+  if (noktaModu) $("toast").textContent = "Analiz etmek istediğin noktaya tıkla"; else ipucu();
+};
 harita.on("click", (e) => {
-  if (e.defaultPrevented) return;
-  const { lng, lat } = e.lngLat;
-  if (ozelNokta) ozelNokta.remove();
-  const el = document.createElement("div"); el.className = "pin";
-  ozelNokta = new maplibregl.Marker({ element: el }).setLngLat([lng, lat]).addTo(harita);
-  secili = null; listeCiz(); parselKatmaniniGuncelle();
-  detayGoster({ ad: "Seçilen nokta", ilce: "Anlık analiz", enlem: +lat.toFixed(4), boylam: +lng.toFixed(4), alan_da: 10, gecici: true });
+  const c = [e.lngLat.lng, e.lngLat.lat];
+  if (cizimModu === "kare") { cizimNoktalari.push(c); if (cizimNoktalari.length === 2) cizimBitir(true); else cizimGuncelle(); return; }
+  if (cizimModu === "cokgen") {
+    if (cizimNoktalari.length >= 3) {
+      const ilk = harita.project(cizimNoktalari[0]);
+      if (Math.hypot(ilk.x - e.point.x, ilk.y - e.point.y) < 12) return cizimBitir(true);
+    }
+    cizimNoktalari.push(c); cizimGuncelle(); return;
+  }
+  const f = harita.queryRenderedFeatures(e.point, { layers: ["parsel-dolgu"] });
+  if (f.length) return parselSec(f[0].properties.id);
+  if (noktaModu) noktaAnaliz(c[1], c[0]);
 });
-harita.on("mouseenter", "parsel-dolgu", () => harita.getCanvas().style.cursor = "pointer");
-harita.on("mouseleave", "parsel-dolgu", () => harita.getCanvas().style.cursor = "");
+harita.on("dblclick", () => { if (cizimModu === "cokgen" && cizimNoktalari.length >= 3) cizimBitir(true); });
+harita.on("mouseenter", "parsel-dolgu", () => { if (!cizimModu) harita.getCanvas().style.cursor = "pointer"; });
+harita.on("mouseleave", "parsel-dolgu", () => { if (!cizimModu && !noktaModu) harita.getCanvas().style.cursor = ""; });
 
-/* ---------- Arayüz ---------- */
-const durumMetni = { ok: "Sulama gerekmiyor", warn: "İzle · hafif su açığı", bad: "Sulama yap" };
-const $ = (id) => document.getElementById(id);
+function noktaAnaliz(lat, lon) {
+  if (noktaPin) noktaPin.remove();
+  const el = document.createElement("div"); el.className = "pin";
+  noktaPin = new maplibregl.Marker({ element: el }).setLngLat([lon, lat]).addTo(harita);
+  secili = null; listeCiz(); parselKatmani();
+  detayGoster({ id: "nokta", ad: "Seçilen nokta", lat: +lat.toFixed(5), lon: +lon.toFixed(5), alan: 1,
+    toprak: "killi_tinli", yontem: "yagmurlama", ekim: "11-01", gecici: true }, "hafta");
+}
+
+/* ===== 8. Hesap ve liste ===== */
+async function hesapla(p) {
+  try { p.sonuc = haftalik(p, await tahminGetir(p.lat, p.lon)); p.hata = false; }
+  catch { p.hata = true; }
+  listeCiz(); ozetCiz(); parselKatmani();
+}
+const hepsiniHesapla = () => Promise.all(PARSELLER.map(hesapla));
+const durumMetni = { ok: "Sulama gerekmiyor", warn: "İzle · hafif su açığı", bad: "Sulama yap", yok: "Ürün dönemi dışında" };
+const kacis = (t) => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 function listeCiz() {
+  if (!PARSELLER.length) {
+    $("plist").innerHTML = `<div class="empty-list">Henüz parsel yok. <b style="color:var(--text)">Tarla çiz</b> ile tarlanın köşelerine tıkla ya da <b style="color:var(--text)">Kare çiz</b> ile iki köşe seç. Alan otomatik hesaplanır.</div>`;
+    return;
+  }
   $("plist").innerHTML = PARSELLER.map(p => {
-    const s = p.sonuc;
-    const renk = s ? RENK[s.durum] : "#33443a";
-    const sag = s ? `${s.ihtiyac.toFixed(1)} mm<small>${durumMetni[s.durum].split(" ·")[0]}</small>` : p.hata ? "<small>veri yok</small>" : '<div class="skel" style="width:60px"></div>';
-    if (p.etiket && s) p.etiket.querySelector("i").style.background = renk;
-    return `<button class="pcard ${p.id === secili ? "active" : ""}" onclick="parselSec('${p.id}')">
+    const s = p.sonuc, renk = s ? RENK[s.durum] : "#33443a";
+    const sag = s ? `${s.brut.toFixed(1)} mm<small>${durumMetni[s.durum].split(" ·")[0]}</small>`
+      : p.hata ? "<small>veri yok</small>" : '<div class="skel" style="width:56px"></div>';
+    return `<button class="pcard ${p.id === secili ? "active" : ""}" data-id="${p.id}">
       <div class="bar" style="background:${renk}"></div>
-      <div><div class="t">${p.ad}</div><div class="s">${p.ilce} · ${p.alan_da} dekar</div></div>
+      <div><div class="t">${kacis(p.ad)}</div><div class="s">${p.alan} dekar · ${TOPRAK[p.toprak].ad}</div></div>
       <div class="mm">${sag}</div></button>`;
   }).join("");
+  document.querySelectorAll(".pcard").forEach(b => b.onclick = () => parselSec(b.dataset.id));
 }
-
 function ozetCiz() {
   const v = PARSELLER.filter(p => p.sonuc);
   $("sParsel").textContent = PARSELLER.length;
-  $("sSula").textContent = v.filter(p => p.sonuc.durum !== "ok").length;
-  $("sYagis").textContent = v.length ? (v.reduce((s, p) => s + p.sonuc.yagis, 0) / v.length).toFixed(1) : "–";
-  $("sSu").textContent = Math.round(v.reduce((s, p) => s + p.sonuc.ihtiyac * p.alan_da, 0)).toLocaleString("tr-TR");
+  $("sAlan").textContent = PARSELLER.reduce((s, p) => s + p.alan, 0).toLocaleString("tr-TR", { maximumFractionDigits: 1 });
+  $("sSula").textContent = v.length ? v.filter(p => p.sonuc.durum === "warn" || p.sonuc.durum === "bad").length : "–";
+  $("sSu").textContent = v.length ? Math.round(v.reduce((s, p) => s + p.sonuc.brut * p.alan, 0)).toLocaleString("tr-TR") : "–";
 }
 
-function parselSec(id) {
-  const p = PARSELLER.find(x => x.id === id);
-  secili = id; if (ozelNokta) { ozelNokta.remove(); ozelNokta = null; }
-  listeCiz(); parselKatmaniniGuncelle();
-  harita.flyTo({ center: [p.boylam, p.enlem], zoom: 14.2, pitch: 60, bearing: 20, duration: 2200, essential: true });
-  detayGoster(p);
+/* ===== 9. Detay paneli ===== */
+function parselSec(id, sekme) {
+  const p = PARSELLER.find(x => x.id === id); if (!p) return;
+  secili = id; if (noktaPin) { noktaPin.remove(); noktaPin = null; }
+  listeCiz(); parselKatmani();
+  harita.fitBounds(sinirlar(p.halka), { padding: 140, pitch: 55, bearing: 20, duration: 1800, maxZoom: 16.5 });
+  detayGoster(p, sekme || aktifSekme);
 }
+function detayGoster(p, sekme) {
+  if (p.gecici && sekme === "bilgi") sekme = "hafta";
+  aktifSekme = sekme; const no = ++detayNo;
+  const dn = gelisim(ekimTarihi(p.ekim), new Date());
+  $("detail").innerHTML = `
+    <div class="dtitle"><div><h2>${kacis(p.ad)}</h2>
+      <div class="meta">${p.gecici ? "Anlık nokta analizi" : p.alan + " dekar · " + TOPRAK[p.toprak].ad + " · " + YONTEM[p.yontem].ad}<br>${p.lat}, ${p.lon}</div></div>
+      <span class="tag">${dn.ad}</span></div>
+    <div class="tabs"><button data-s="hafta">Bu hafta</button><button data-s="sezon">Sezon planı</button>${p.gecici ? "" : '<button data-s="bilgi">Tarla bilgisi</button>'}</div>
+    <div id="icerik"></div>`;
+  document.querySelectorAll(".tabs button").forEach(b => { b.classList.toggle("on", b.dataset.s === sekme); b.onclick = () => detayGoster(p, b.dataset.s); });
+  ({ hafta: haftaSekmesi, sezon: sezonSekmesi, bilgi: bilgiSekmesi })[sekme](p, no);
+}
+const yukleniyor = () => `<div class="reco"><div class="skel" style="width:40%"></div><div class="skel" style="width:70%;height:36px;margin:12px 0"></div><div class="skel" style="width:55%"></div></div>`;
+const m3 = (mm, p) => Math.round(mm * p.alan).toLocaleString("tr-TR");
 
-async function detayGoster(p) {
-  const kutuEl = $("detail");
-  kutuEl.innerHTML = `<div class="dtitle"><div><h2>${p.ad}</h2><div class="meta">${p.ilce} · ${p.enlem}, ${p.boylam}</div></div></div>
-    <div class="reco"><div class="skel" style="width:40%"></div><div class="skel" style="width:70%;height:38px;margin:12px 0"></div><div class="skel" style="width:55%"></div></div>`;
+async function haftaSekmesi(p, no) {
+  $("icerik").innerHTML = yukleniyor();
   let s;
-  try { s = p.sonuc || await veriGetir(p.enlem, p.boylam); }
-  catch { kutuEl.innerHTML = `<div class="empty">Hava servisine ulaşılamadı. Biraz sonra tekrar dene.</div>`; return; }
-  const renk = RENK[s.durum], m3 = s.ihtiyac * p.alan_da;
-  const nemTxt = s.nem != null ? (s.nem * 100).toFixed(0) : "–";
-  kutuEl.innerHTML = `
-    <div class="dtitle"><div><h2>${p.ad}</h2><div class="meta">${p.ilce} · ${p.enlem}, ${p.boylam}${p.gecici ? "" : " · " + p.alan_da + " dekar"}</div></div>
-      <span class="tag">${s.dn.ad}</span></div>
+  try { s = p.sonuc && !p.gecici ? p.sonuc : haftalik(p, await tahminGetir(p.lat, p.lon)); }
+  catch { if (no === detayNo) $("icerik").innerHTML = `<div class="meta">Hava servisine ulaşılamadı. Biraz sonra tekrar dene.</div>`; return; }
+  if (no !== detayNo) return;
+  const renk = RENK[s.durum];
+  $("icerik").innerHTML = `
     <div class="reco" style="border-color:${renk}55">
-      <div class="lbl">Önümüzdeki 7 gün için önerilen sulama</div>
-      <div class="big"><b style="color:${renk}">${s.ihtiyac.toFixed(1)}</b><span>mm · dekar başına ${s.ihtiyac.toFixed(1)} m³</span></div>
+      <div class="lbl">Önümüzdeki 7 gün için verilecek su</div>
+      <div class="big"><b style="color:${renk}">${s.brut.toFixed(1)}</b><span>mm${p.gecici ? "" : ` · tarla için <b style="color:var(--text)">${m3(s.brut, p)} m³</b>`}</span></div>
       <div class="verdict" style="color:${renk}">${durumMetni[s.durum]}</div>
-      ${s.durum === "ok" && s.dn.kc <= 0.4 ? `<div class="why" style="color:var(--text)">Kış döneminde buğday çok az su tüketir; yağış yeterli. Bölgede asıl sulama dönemi <b>Nisan – Haziran</b>. Aşağıdaki sezon modeline bak.</div>` : ""}
-      <div class="why">Bitki su tüketimi <b>${s.etc.toFixed(1)} mm</b> (ET₀ ${s.et0.toFixed(1)} × Kc ${s.dn.kc}) − etkili yağış <b>${s.etkiliYagis.toFixed(1)} mm</b>${p.gecici ? "" : `<br>Parsel toplamı: <b>${Math.round(m3).toLocaleString("tr-TR")} m³</b> su`}</div>
+      <div class="why">Bitki tüketimi <b>${s.etc.toFixed(1)} mm</b> − etkili yağış <b>${(s.yagis * ETKILI_YAGIS).toFixed(1)} mm</b> = net <b>${s.net.toFixed(1)} mm</b>,
+        ${YONTEM[p.yontem].ad.toLowerCase()} randımanı %${YONTEM[p.yontem].ver * 100}</div>
+      ${s.durum === "ok" && s.dn.kc <= 0.45 ? `<div class="why" style="color:var(--text)">Buğday şu an kış döneminde ve çok az su tüketiyor. Bölgede asıl sulama dönemi <b>Nisan – Haziran</b>. Tüm sezonu görmek için <b>Sezon planı</b> sekmesine bak.</div>` : ""}
     </div>
     <div class="kpis">
       <div class="kpi"><span>🌧 Yağış (7 gün)</span><b>${s.yagis.toFixed(1)} <small>mm</small></b></div>
-      <div class="kpi"><span>💧 Toprak nemi (9-27 cm)</span><b>${nemTxt} <small>% hacim</small></b></div>
-      <div class="kpi"><span>🌡 Sıcaklık</span><b>${s.tmin.toFixed(0)}° / ${s.tmax.toFixed(0)}° <small>min/maks</small></b></div>
+      <div class="kpi"><span>💧 Toprak nemi (9-27 cm)</span><b>${s.nem != null ? (s.nem * 100).toFixed(0) : "–"} <small>% hacim</small></b></div>
+      <div class="kpi"><span>🌡 Sıcaklık (min / maks)</span><b>${s.tmin.toFixed(0)}° / ${s.tmax.toFixed(0)}°</b></div>
       <div class="kpi"><span>💨 Rüzgar (maks)</span><b><span class="arrow" style="transform:rotate(${(s.yon ?? 0) + 180}deg)">↑</span> ${s.ruzgar.toFixed(0)} <small>km/s</small></b></div>
     </div>
     <div class="chartbox"><p class="h">Su dengesi · geçen 7 gün ve önümüzdeki 7 gün</p><canvas id="grafik"></canvas></div>
-    ${p.gecici ? `<button class="btn" id="kaydet">Bu noktayı parsel olarak ekle</button>` : ""}
-    <div class="chartbox" id="sezon"><p class="h">Sezon su bütçesi · ${SEZON.ad}</p>
-      <div class="skel" style="width:70%"></div><div class="skel" style="width:50%;margin-top:10px"></div></div>
-    <div class="note"><b>Yöntem:</b> Bitki su tüketimi FAO-56 yöntemiyle (ET₀ × Kc) hesaplanır; Kc buğdayın gelişim dönemine göre değişir. Yağışın %80'i etkili kabul edilir. Sezon modeli günlük toprak su dengesidir: kök bölgesi kapasitesi ${TAW} mm, su açığı ${RAW.toFixed(0)} mm'yi geçince sulama yapılır. Veri: Open-Meteo (hava, toprak nemi, geçmiş arşiv), uydu: Esri / Sentinel-2. NDVI ve verim tahmini sonraki sürümde.</div>`;
-  grafikCiz(s);
-  sezonGoster(p, ++detayNo);
-  if (p.gecici) $("kaydet").onclick = () => {
-    const ad = prompt("Parsel adı", "Yeni parsel"); if (!ad) return;
-    const yeni = { ...p, id: "ozel-" + Date.now(), ad, ilce: "Kullanıcı parseli", gecici: false, sonuc: s };
-    PARSELLER.push(yeni);
-    try { localStorage.setItem("tr-parseller", JSON.stringify(PARSELLER.filter(x => x.id.startsWith("ozel-")).map(({ sonuc, etiket, ...r }) => r))); } catch {}
-    if (ozelNokta) { ozelNokta.remove(); ozelNokta = null; }
-    etiketEkle(yeni); listeCiz(); ozetCiz(); parselSec(yeni.id);
+    ${p.gecici ? `<button class="btn" style="margin-top:14px" id="buradanCiz">Burada tarla çiz</button>` : ""}
+    ${yontemNotu()}`;
+  const gecmis = (i) => i < s.i0;
+  grafikKur({ data: { labels: s.gunler.map(t => new Date(t).toLocaleDateString("tr-TR", { day: "numeric", month: "short" })), datasets: [
+    { type: "bar", label: "Yağış (mm)", data: s.seriYagis, backgroundColor: s.seriYagis.map((_, i) => gecmis(i) ? "rgba(90,169,230,.35)" : "#5aa9e6"), borderRadius: 3 },
+    { type: "line", label: "Bitki tüketimi (mm)", data: s.seriEtc, borderColor: "#f2b84b", backgroundColor: "#f2b84b", pointRadius: 2, tension: .35, borderWidth: 2,
+      segment: { borderDash: (c) => gecmis(c.p1DataIndex) ? [4, 4] : undefined } } ] } },
+    { title: (c) => c[0].label + (gecmis(c[0].dataIndex) ? " · gerçekleşen" : " · tahmin") });
+  if (p.gecici) $("buradanCiz").onclick = () => cizimBaslat("cokgen");
+}
+
+async function sezonSekmesi(p, no) {
+  $("icerik").innerHTML = yukleniyor();
+  let z;
+  try { z = await sezon(p); }
+  catch { if (no === detayNo) $("icerik").innerHTML = `<div class="meta">Geçmiş hava arşivine ulaşılamadı.</div>`; return; }
+  if (no !== detayNo) return;
+  const t = (d) => new Date(d).toLocaleDateString("tr-TR", { day: "numeric", month: "long" });
+  const ayAd = (a) => new Date(a + "-01").toLocaleDateString("tr-TR", { month: "short" });
+  $("icerik").innerHTML = `
+    <div class="reco">
+      <div class="lbl">Geçen sezonun gerçek havasıyla simülasyon · ekim ${t(z.ekim)} ${z.ekim.getFullYear()}</div>
+      <div class="big"><b style="color:var(--warn)">${z.topBrut.toFixed(0)}</b><span>mm su${p.gecici ? "" : ` · tarla için <b style="color:var(--text)">${m3(z.topBrut, p)} m³</b>`}</span></div>
+      <div class="verdict">${z.sulamalar.length} sulama gerekti</div>
+      <div class="why">${z.sulamalar.length ? `İlk sulama <b>${t(z.sulamalar[0].tarih)}</b>, son sulama <b>${t(z.sulamalar.at(-1).tarih)}</b>. ` : "Yağış yeterliydi, sulama gerekmedi. "}
+        Toprak ${z.TAW.toFixed(0)} mm su tutuyor; su açığı ${z.RAW.toFixed(0)} mm'yi geçince sulama yapıldı.</div>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><span>Bitki su tüketimi</span><b>${z.topEtc.toFixed(0)} <small>mm</small></b></div>
+      <div class="kpi"><span>Etkili yağış</span><b>${z.topYagis.toFixed(0)} <small>mm</small></b></div>
+      <div class="kpi"><span>Net sulama</span><b>${z.topNet.toFixed(0)} <small>mm</small></b></div>
+      <div class="kpi"><span>Randıman kaybı</span><b>${(z.topBrut - z.topNet).toFixed(0)} <small>mm</small></b></div>
+    </div>
+    <div class="chartbox"><p class="h">Aylık su bütçesi (mm)</p><canvas id="grafik"></canvas></div>
+    ${z.sulamalar.length ? `<div class="chartbox"><p class="h">Sulama takvimi</p><div class="timeline">${z.sulamalar.map((s, i) =>
+      `<div><span>${i + 1}. sulama · ${t(s.tarih)}</span><b>${s.brut.toFixed(0)} mm${p.gecici ? "" : " · " + m3(s.brut, p) + " m³"}</b></div>`).join("")}</div></div>` : ""}
+    ${yontemNotu()}`;
+  const ay = Object.keys(z.aylar);
+  grafikKur({ type: "bar", data: { labels: ay.map(ayAd), datasets: [
+    { label: "Bitki tüketimi", data: ay.map(a => +z.aylar[a].etc.toFixed(1)), backgroundColor: "#f2b84b", borderRadius: 3 },
+    { label: "Etkili yağış", data: ay.map(a => +z.aylar[a].yagis.toFixed(1)), backgroundColor: "#5aa9e6", borderRadius: 3 },
+    { label: "Sulama", data: ay.map(a => +z.aylar[a].sulama.toFixed(1)), backgroundColor: "#ef6a5b", borderRadius: 3 } ] } });
+}
+
+function bilgiSekmesi(p) {
+  const sec = (obj, v) => Object.entries(obj).map(([k, o]) => `<option value="${k}" ${k === v ? "selected" : ""}>${o.ad}</option>`).join("");
+  const [ay, gun] = p.ekim.split("-");
+  $("icerik").innerHTML = `
+    <div class="form">
+      <label>Tarla adı<input id="fAd" value="${kacis(p.ad)}" maxlength="40"></label>
+      <div class="row">
+        <label>Alan (dekar)<input id="fAlan" type="number" step="0.1" min="0.1" value="${p.alan}"></label>
+        <label>Ekim tarihi<input id="fEkim" type="date" value="${ekimTarihi(p.ekim).getFullYear()}-${ay}-${gun}"></label>
+      </div>
+      <div class="row">
+        <label>Toprak tipi<select id="fToprak">${sec(TOPRAK, p.toprak)}</select></label>
+        <label>Sulama yöntemi<select id="fYontem">${sec(YONTEM, p.yontem)}</select></label>
+      </div>
+      <label>Ürün<select disabled><option>Buğday (kışlık)</option></select></label>
+      <button class="btn" id="fKaydet">Kaydet ve hesapla</button>
+      <button class="btn danger" id="fSil">Parseli sil</button>
+    </div>
+    <div class="note">Alan çizdiğin sınırdan otomatik hesaplandı (${dekar(p.halka).toFixed(1)} dekar); tapu alanı farklıysa düzeltebilirsin.
+      Toprak tipi toprağın ne kadar su tuttuğunu belirler: kumlu toprak az tutar ve daha sık sulama ister. Randıman: damla %90, yağmurlama %75, salma %55.</div>`;
+  $("fKaydet").onclick = () => {
+    p.ad = $("fAd").value.trim() || p.ad;
+    p.alan = Math.max(0.1, +$("fAlan").value || p.alan);
+    if ($("fEkim").value) p.ekim = $("fEkim").value.slice(5);
+    p.toprak = $("fToprak").value; p.yontem = $("fYontem").value;
+    p.sonuc = null; kaydet(); listeCiz();
+    hesapla(p).then(() => detayGoster(p, "sezon"));
+  };
+  $("fSil").onclick = () => {
+    if (!confirm(`“${p.ad}” silinsin mi?`)) return;
+    PARSELLER = PARSELLER.filter(x => x.id !== p.id); kaydet();
+    secili = null; parselKatmani(); listeCiz(); ozetCiz(); karsilama(); ipucu();
   };
 }
 
-async function sezonGoster(p, no) {
-  let z;
-  try { z = await sezonVerisi(p.enlem, p.boylam); }
-  catch { if (no === detayNo) $("sezon").innerHTML = '<p class="h">Sezon su bütçesi</p><div class="meta">Arşiv verisine ulaşılamadı.</div>'; return; }
-  if (no !== detayNo) return; // bu arada başka parsel seçildi
-  const ayAd = (a) => new Date(a + "-01").toLocaleDateString("tr-TR", { month: "short" });
-  const ilk = z.sulamalar[0], son = z.sulamalar[z.sulamalar.length - 1];
-  const tarih = (t) => new Date(t).toLocaleDateString("tr-TR", { day: "numeric", month: "long" });
-  $("sezon").innerHTML = `<p class="h">Sezon su bütçesi · ${SEZON.ad}</p>
-    <div class="kpis" style="margin-bottom:12px">
-      <div class="kpi"><span>Toplam sulama ihtiyacı</span><b style="color:var(--warn)">${z.topSulama.toFixed(0)} <small>mm</small></b></div>
-      <div class="kpi"><span>Sulama sayısı</span><b>${z.sulamalar.length} <small>kez</small></b></div>
-      <div class="kpi"><span>Bitki su tüketimi</span><b>${z.topEtc.toFixed(0)} <small>mm</small></b></div>
-      <div class="kpi"><span>Etkili yağış</span><b>${z.topYagis.toFixed(0)} <small>mm</small></b></div>
-    </div>
-    <div class="meta" style="margin-bottom:10px">${z.sulamalar.length
-      ? `Sulamalar <b style="color:var(--text)">${tarih(ilk.tarih)}</b> ile <b style="color:var(--text)">${tarih(son.tarih)}</b> arasında gerekti.${p.gecici ? "" : ` Bu parsel için toplam <b style="color:var(--text)">${Math.round(z.topSulama * p.alan_da).toLocaleString("tr-TR")} m³</b> su.`}`
-      : "Geçen sezon yağış yeterliydi, sulama gerekmedi."}</div>
-    <canvas id="grafik2"></canvas>`;
-  const ay = Object.keys(z.aylar);
-  if (grafik2) grafik2.destroy();
-  grafik2 = new Chart($("grafik2"), {
-    type: "bar",
-    data: { labels: ay.map(ayAd), datasets: [
-      { label: "Bitki tüketimi", data: ay.map(a => +z.aylar[a].etc.toFixed(1)), backgroundColor: "#f2b84b", borderRadius: 3 },
-      { label: "Etkili yağış", data: ay.map(a => +z.aylar[a].yagis.toFixed(1)), backgroundColor: "#5aa9e6", borderRadius: 3 },
-      { label: "Sulama", data: ay.map(a => +z.aylar[a].sulama.toFixed(1)), backgroundColor: "#ef6a5b", borderRadius: 3 },
-    ]},
-    options: { responsive: true, maintainAspectRatio: false, animation: { duration: 400 },
-      plugins: { legend: { labels: { color: "#8a9a90", boxWidth: 10, font: { size: 11 } } },
-        tooltip: { callbacks: { label: (c) => c.dataset.label + ": " + c.parsed.y + " mm" } } },
-      scales: { x: { ticks: { color: "#8a9a90", font: { size: 10 } }, grid: { display: false } },
-        y: { ticks: { color: "#8a9a90", font: { size: 10 } }, grid: { color: "#1f2b25" }, beginAtZero: true,
-          title: { display: true, text: "mm / ay", color: "#8a9a90", font: { size: 10 } } } } },
-  });
-}
+const yontemNotu = () => `<div class="note"><b>Yöntem:</b> FAO-56. Bitki tüketimi = ET₀ × Kc; Kc buğdayın ekimden sonraki gününe göre değişir (kış 0.4, dane dolumu 1.15).
+  Yağışın %80'i etkili sayılır. Sezon planı günlük toprak su dengesi simülasyonudur. Veri: Open-Meteo (tahmin, arşiv, toprak nemi), uydu: Esri / Sentinel-2.</div>`;
 
-function grafikCiz(s) {
+function grafikKur(cfg, tooltip = {}) {
   if (grafik) grafik.destroy();
-  const etiket = s.gunler.map(t => new Date(t).toLocaleDateString("tr-TR", { day: "numeric", month: "short" }));
-  const gecmis = (i) => i < s.i0;
-  grafik = new Chart($("grafik"), {
-    data: { labels: etiket, datasets: [
-      { type: "bar", label: "Yağış (mm)", data: s.seriYagis, backgroundColor: s.seriYagis.map((_, i) => gecmis(i) ? "rgba(90,169,230,.35)" : "#5aa9e6"), borderRadius: 3 },
-      { type: "line", label: "Bitki su tüketimi (mm)", data: s.seriEtc, borderColor: "#f2b84b", backgroundColor: "#f2b84b", pointRadius: 2, tension: .35, borderWidth: 2,
-        segment: { borderDash: (c) => gecmis(c.p1DataIndex) ? [4, 4] : undefined } },
-    ]},
-    options: { responsive: true, maintainAspectRatio: false, animation: { duration: 400 },
-      plugins: { legend: { labels: { color: "#8a9a90", boxWidth: 10, font: { size: 11 } } },
-        tooltip: { callbacks: { title: (c) => c[0].label + (gecmis(c[0].dataIndex) ? " (gerçekleşen)" : " (tahmin)") } } },
-      scales: { x: { ticks: { color: "#8a9a90", font: { size: 10 }, maxRotation: 0, autoSkip: true, maxTicksLimit: 7 }, grid: { display: false } },
-        y: { ticks: { color: "#8a9a90", font: { size: 10 } }, grid: { color: "#1f2b25" }, beginAtZero: true } } },
+  grafik = new Chart($("grafik"), { ...cfg, options: { responsive: true, maintainAspectRatio: false, animation: { duration: 400 },
+    plugins: { legend: { labels: { color: "#8a9a90", boxWidth: 10, font: { size: 11 } } }, tooltip: { callbacks: tooltip } },
+    scales: { x: { ticks: { color: "#8a9a90", font: { size: 10 }, maxRotation: 0, autoSkip: true, maxTicksLimit: 8 }, grid: { display: false } },
+      y: { ticks: { color: "#8a9a90", font: { size: 10 } }, grid: { color: "#1f2b25" }, beginAtZero: true } } } });
+}
+
+function karsilama() {
+  $("detail").innerHTML = `<div class="welcome">
+    <h2>Tarlanı çiz, sulama planını al</h2>
+    <div class="meta">Uydu görüntüsü, canlı hava tahmini, toprak nemi ve geçmiş iklim verisiyle buğday için FAO-56 tabanlı sulama hesabı.</div>
+    <ol>
+      <li><b>Tarlanı bul:</b> arama kutusuna köy veya ilçe adını yaz ya da haritada yakınlaş.</li>
+      <li><b>Sınırı çiz:</b> “Tarla çiz” ile köşelere tıkla (ilk noktaya tıklayınca kapanır) ya da “Kare çiz” ile iki köşe seç.</li>
+      <li><b>Bilgileri gir:</b> toprak tipi, ekim tarihi, sulama yöntemi.</li>
+      <li><b>Planı gör:</b> bu haftaki su ihtiyacı, sezonluk sulama takvimi ve toplam m³.</li>
+    </ol>
+    <button class="btn" id="hemenCiz">Tarla çizmeye başla</button>
+  </div>`;
+  $("hemenCiz").onclick = () => cizimBaslat("cokgen");
+}
+
+/* ===== 10. Arama, konum, dışa aktarma ===== */
+let araZaman;
+function araBagla() {
+  $("sres").querySelectorAll("button[data-lat]").forEach(b => b.onclick = () => {
+    harita.flyTo({ center: [+b.dataset.lon, +b.dataset.lat], zoom: 15, pitch: 45, duration: 2200 });
+    $("sres").style.display = "none"; $("ara").value = "";
   });
 }
+$("ara").addEventListener("input", (e) => {
+  clearTimeout(araZaman);
+  const q = e.target.value.trim();
+  const k = q.match(/^(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)$/);
+  if (k) {
+    $("sres").innerHTML = `<button data-lat="${+k[1]}" data-lon="${+k[2]}">📍 ${+k[1]}, ${+k[2]} konumuna git</button>`;
+    $("sres").style.display = "block"; return araBagla();
+  }
+  if (q.length < 3) { $("sres").style.display = "none"; return; }
+  araZaman = setTimeout(async () => {
+    try {
+      const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=tr&accept-language=tr&q=${encodeURIComponent(q)}`).then(r => r.json());
+      $("sres").innerHTML = r.length ? r.map(x => `<button data-lat="${x.lat}" data-lon="${x.lon}">${kacis(x.display_name)}</button>`).join("") : `<button disabled>Sonuç yok</button>`;
+      $("sres").style.display = "block"; araBagla();
+    } catch {}
+  }, 450);
+});
+document.addEventListener("click", (e) => { if (!e.target.closest(".search")) $("sres").style.display = "none"; });
 
-function etiketEkle(p) {
-  const el = document.createElement("div");
-  el.className = "plabel"; el.innerHTML = `<i style="background:${RENK[p.sonuc?.durum] || "#9fb"}"></i>${p.ad}`;
-  el.onclick = (e) => { e.stopPropagation(); parselSec(p.id); };
-  p.etiket = el;
-  new maplibregl.Marker({ element: el, anchor: "bottom", offset: [0, -14] }).setLngLat([p.boylam, p.enlem]).addTo(harita);
-}
+$("konumum").onclick = () => {
+  if (!navigator.geolocation) return;
+  $("toast").textContent = "Konum alınıyor…";
+  navigator.geolocation.getCurrentPosition(
+    (k) => { harita.flyTo({ center: [k.coords.longitude, k.coords.latitude], zoom: 16, pitch: 45, duration: 2200 }); ipucu(); },
+    () => $("toast").textContent = "Konum izni verilmedi");
+};
+$("disaAktar").onclick = () => {
+  const gj = { type: "FeatureCollection", features: PARSELLER.map(({ halka, sonuc, hata, ...p }) => ({ type: "Feature", properties: p,
+    geometry: { type: "Polygon", coordinates: [[...halka, halka[0]]] } })) };
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(gj, null, 2)], { type: "application/geo+json" }));
+  a.download = "parsellerim.geojson"; a.click();
+};
+$("ornekYukle").onclick = () => {
+  const c = [40.6215, 37.8612], b = 0.0028, a = 0.0019;   // Bismil Ovası
+  const p = yeniParsel([[c[0] - b, c[1] - a], [c[0] + b, c[1] - a * 0.8], [c[0] + b * 0.9, c[1] + a], [c[0] - b * 1.1, c[1] + a * 0.9]], "Örnek tarla · Bismil");
+  PARSELLER.push(p); kaydet(); parselKatmani(); listeCiz(); ozetCiz(); hesapla(p); parselSec(p.id, "sezon");
+};
 
-/* Kayıtlı kullanıcı parselleri */
-try { (JSON.parse(localStorage.getItem("tr-parseller") || "[]")).forEach(p => PARSELLER.push(p)); } catch {}
-listeCiz();
-
-/* Katman ve görünüm düğmeleri */
 document.querySelectorAll("#katman button").forEach(b => b.onclick = () => {
   document.querySelectorAll("#katman button").forEach(x => x.classList.toggle("on", x === b));
   harita.setLayoutProperty("esri", "visibility", b.dataset.k === "esri" ? "visible" : "none");
@@ -476,11 +735,12 @@ document.querySelectorAll("#katman button").forEach(b => b.onclick = () => {
 document.querySelectorAll("#gorunum button").forEach(b => b.onclick = () => {
   document.querySelectorAll("#gorunum button").forEach(x => x.classList.toggle("on", x === b));
   const uc = b.dataset.v === "3d";
-  harita.setTerrain(uc ? { source: "dem", exaggeration: 1.4 } : null);
-  harita.easeTo({ pitch: uc ? 55 : 0, bearing: uc ? -15 : 0, duration: 900 });
+  harita.setTerrain(uc ? { source: "dem", exaggeration: 1.3 } : null);
+  harita.easeTo({ pitch: uc ? 50 : 0, bearing: uc ? -15 : 0, duration: 900 });
 });
 const saat = () => $("saat").textContent = "Canlı · " + new Date().toLocaleString("tr-TR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 saat(); setInterval(saat, 30000);
+listeCiz(); ozetCiz(); karsilama();
 </script>
 </body>
 </html>
