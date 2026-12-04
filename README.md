@@ -10,25 +10,41 @@ ve SVR, Linear Regression, Random Forest ile basit yöntemler karşılaştırıl
 📄 **Tam rapor (PDF):** [Tarim_Radar_Rapor.pdf](Tarim_Radar_Rapor.pdf)
 📓 **Notebook:** [notebooks/bugday_verim_tahmini.ipynb](notebooks/bugday_verim_tahmini.ipynb)
 
+## Canlı
+
+- **Tanıtım sitesi:** https://suaybsavcu.github.io/tarim-radar/
+- **Uygulama:** https://suaybsavcu.github.io/tarim-radar/app.html
+
+**Uygulamanın yaptıkları:** tarla sınırı çizimi (alan otomatik), SoilGrids'ten toprak dokusu,
+Sentinel-2 NDVI haritası ve zaman serisi, 7 günlük sulama önerisi, geçen sezonun gerçek
+havasıyla FAO-56 günlük su dengesi simülasyonu ve sulama takvimi, isteğe bağlı hesap (Supabase).
+
 ## Repo Yapısı
 
 ```
 tarim-radar/
+├── docs/                                  # GitHub Pages
+│   ├── index.html                         # tanıtım sitesi
+│   ├── app.html                           # uygulama
+│   └── config.js                          # Supabase ayarları (boşsa yerel mod)
+├── supabase/kurulum.sql                   # veritabanı tablosu + satır güvenliği
 ├── notebooks/bugday_verim_tahmini.ipynb   # veri, ön işleme, EDA, modeller
 ├── images/                                # rapordaki grafikler
-├── Tarim_Radar_Rapor.pdf                  # tam rapor
-├── data/parseller.json                    # pilot parsel koordinatları
+├── Tarim_Radar_Rapor.pdf                  # model raporu
 ├── scripts/hava_cek.py                    # Open-Meteo hava + sulama hesabı
-├── docs/index.html                        # web panel (GitHub Pages)
-├── .github/workflows/gunluk_hava.yml      # her sabah otomatik güncelleme
-└── requirements.txt
+└── .github/workflows/gunluk_hava.yml      # her sabah otomatik güncelleme
 ```
 
-## Nasıl Çalıştırılır
+## Hesap sistemini açma (Supabase, ücretsiz)
 
-- **Model:** Notebook'u Colab'da açıp **Runtime → Run all**. Grafikler `images/` klasörüne kaydedilir.
-- **Hava verisi (yerel):** `pip install requests` ve `python scripts/hava_cek.py`
-- **Web panel:** GitHub Actions her sabah 06:00'da veriyi günceller; panel GitHub Pages üzerinden yayınlanır.
+1. supabase.com'da yeni proje aç.
+2. **SQL Editor**'da `supabase/kurulum.sql` dosyasını çalıştır.
+3. **Authentication → URL Configuration**: Site URL ve Redirect URL olarak uygulama adresini ekle.
+4. **Project Settings → API**: Project URL ve `anon public` anahtarını `docs/config.js` dosyasına yaz.
+
+## Veri kaynakları
+
+Copernicus Sentinel-2 L2A (Earth Search / AWS), Open-Meteo, ISRIC SoilGrids 2.0, Esri World Imagery, EOX Sentinel-2 cloudless.
 
 ---
 
