@@ -1,0 +1,5 @@
+[
+  {"id": "p1", "ad": "Parsel 1", "urun": "buğday", "enlem": 37.91, "boylam": 40.24},
+  {"id": "p2", "ad": "Parsel 2", "urun": "buğday", "enlem": 37.85, "boylam": 40.10},
+  {"id": "p3", "ad": "Parsel 3", "urun": "buğday", "enlem": 38.00, "boylam": 40.35}
+]

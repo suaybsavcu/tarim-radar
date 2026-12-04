@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tarım Radar · Sulama Paneli</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root { --yesil:#2E6B3F; --zemin:#f6f7f4; --metin:#1d2a20; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--metin); background:var(--zemin); }
+  header { background:var(--yesil); color:#fff; padding:12px 18px; display:flex; justify-content:space-between; align-items:center; }
+  header h1 { margin:0; font-size:18px; }
+  header span { font-size:13px; opacity:.85; }
+  main { display:grid; grid-template-columns:1fr 340px; height:calc(100vh - 48px); }
+  #harita { height:100%; }
+  aside { padding:16px; overflow:auto; border-left:1px solid #dde3da; background:#fff; }
+  aside h2 { margin:0 0 4px; font-size:17px; }
+  .kutu { border:1px solid #dde3da; border-radius:8px; padding:12px; margin:12px 0; }
+  .buyuk { font-size:28px; font-weight:700; color:var(--yesil); }
+  .ipucu { color:#667; font-size:13px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { padding:5px 4px; border-bottom:1px solid #eee; text-align:right; }
+  th:first-child, td:first-child { text-align:left; }
+  @media (max-width:760px){ main{ grid-template-columns:1fr; grid-template-rows:55vh auto; height:auto; } }
+</style>
+</head>
+<body>
+<header><h1>🌾 Tarım Radar</h1><span id="guncelleme">Veri yükleniyor…</span></header>
+<main>
+  <div id="harita"></div>
+  <aside id="panel">
+    <h2>Bir parsel seç</h2>
+    <p class="ipucu">Haritadaki işaretlerden birine tıkla. Haftalık sulama önerisi ve 7 günlük hava burada görünür.</p>
+  </aside>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const harita = L.map("harita").setView([37.92, 40.23], 10);
+L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+  maxZoom: 18, attribution: "Uydu: Esri World Imagery"
+}).addTo(harita);
+
+const panel = document.getElementById("panel");
+const renk = mm => mm < 5 ? "#2e9e4f" : mm < 20 ? "#e0a800" : "#d0393b";
+
+function goster(p) {
+  const h = p.hava;
+  const satirlar = h.time.map((g, i) => `<tr><td>${g.slice(5)}</td>
+      <td>${h.temperature_2m_min[i]}–${h.temperature_2m_max[i]}°</td>
+      <td>${h.precipitation_sum[i]}</td><td>${h.et0_fao_evapotranspiration[i]}</td>
+      <td>${h.wind_speed_10m_max[i]}</td></tr>`).join("");
+  panel.innerHTML = `
+    <h2>${p.ad}</h2><div class="ipucu">${p.urun} · ${p.enlem}, ${p.boylam}</div>
+    <div class="kutu"><div class="ipucu">Bu hafta önerilen sulama</div>
+      <div class="buyuk" style="color:${renk(p.onerilen_sulama_mm)}">${p.onerilen_sulama_mm} mm</div>
+      <div class="ipucu">Bitki ihtiyacı ${p.haftalik_su_ihtiyaci_mm} mm − yağış ${p.haftalik_yagis_mm} mm<br>
+      1 mm = dekar başına 1 ton su</div></div>
+    <div class="kutu"><table>
+      <tr><th>Gün</th><th>Sıcaklık</th><th>Yağış</th><th>ET₀</th><th>Rüzgar</th></tr>${satirlar}</table>
+      <div class="ipucu" style="margin-top:6px">Yağış ve ET₀ mm, rüzgar km/s</div></div>
+    <p class="ipucu">Prototip: su ihtiyacı FAO-56 yöntemiyle (ET₀ × Kc) hesaplanır. Toprak nemi ve uydu (NDVI) sonraki sürümde eklenecek.</p>`;
+}
+
+fetch("data/hava.json", { cache: "no-store" })
+  .then(r => { if (!r.ok) throw new Error(); return r.json(); })
+  .then(veri => {
+    document.getElementById("guncelleme").textContent =
+      "Son güncelleme: " + new Date(veri.guncelleme).toLocaleString("tr-TR");
+    veri.parseller.forEach(p => {
+      L.circleMarker([p.enlem, p.boylam], { radius: 11, color: "#fff", weight: 2,
+        fillColor: renk(p.onerilen_sulama_mm), fillOpacity: .9 })
+        .addTo(harita).bindTooltip(`${p.ad}: ${p.onerilen_sulama_mm} mm`).on("click", () => goster(p));
+    });
+  })
+  .catch(() => {
+    document.getElementById("guncelleme").textContent = "Henüz veri yok";
+    panel.innerHTML = `<h2>Veri henüz yok</h2><p class="ipucu">GitHub'da <b>Actions</b> sekmesine git,
+      “Günlük hava ve sulama güncellemesi” görevini seç ve <b>Run workflow</b> de. Bir dakika sonra sayfayı yenile.</p>`;
+  });
+</script>
+</body>
+</html>
