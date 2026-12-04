@@ -208,6 +208,44 @@ function analiz(v) {
   };
 }
 
+/* ---------- Sezon modeli: FAO-56 günlük toprak su dengesi ---------- */
+// Varsayımlar: kök derinliği 1 m, killi-tınlı toprak (150 mm/m) → TAW 150 mm,
+// p = 0.55 → RAW ≈ 82 mm. Su açığı RAW'ı geçince toprak tarla kapasitesine kadar sulanır.
+const SEZON = { bas: "2025-11-01", son: "2026-06-30", ad: "Kasım 2025 – Haziran 2026" };
+const TAW = 150, RAW = 0.55 * TAW;
+const sezonOnbellek = new Map();
+
+function sezonVerisi(enlem, boylam) {
+  const anahtar = enlem.toFixed(2) + "," + boylam.toFixed(2);
+  if (!sezonOnbellek.has(anahtar)) {
+    const url = "https://archive-api.open-meteo.com/v1/archive?latitude=" + enlem + "&longitude=" + boylam +
+      "&start_date=" + SEZON.bas + "&end_date=" + SEZON.son +
+      "&daily=et0_fao_evapotranspiration,precipitation_sum&timezone=Europe%2FIstanbul";
+    sezonOnbellek.set(anahtar, fetch(url).then(r => { if (!r.ok) throw new Error("arsiv"); return r.json(); }).then(suDengesi));
+  }
+  return sezonOnbellek.get(anahtar);
+}
+
+function suDengesi(v) {
+  const d = v.daily;
+  let acik = 0; // kök bölgesindeki su açığı (mm), sezon başında toprak dolu kabul edilir
+  const aylar = {}, sulamalar = [];
+  let topEtc = 0, topYagis = 0, topSulama = 0;
+  d.time.forEach((t, i) => {
+    const kc = donem(new Date(t)).kc;
+    const etc = (d.et0_fao_evapotranspiration[i] || 0) * kc;
+    const yagis = (d.precipitation_sum[i] || 0) * 0.8;
+    acik = Math.max(0, acik + etc - yagis);
+    let sulama = 0;
+    if (acik > RAW) { sulama = acik; acik = 0; sulamalar.push({ tarih: t, mm: sulama }); }
+    const ay = t.slice(0, 7);
+    aylar[ay] ??= { etc: 0, yagis: 0, sulama: 0 };
+    aylar[ay].etc += etc; aylar[ay].yagis += yagis; aylar[ay].sulama += sulama;
+    topEtc += etc; topYagis += yagis; topSulama += sulama;
+  });
+  return { aylar, sulamalar, topEtc, topYagis, topSulama };
+}
+
 /* ---------- Harita ---------- */
 const kutu = (p) => {
   const a = 0.0045, b = 0.006;
@@ -244,7 +282,7 @@ const harita = new maplibregl.Map({
 });
 harita.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
 
-let secili = null, ozelNokta = null, grafik = null;
+let secili = null, ozelNokta = null, grafik = null, grafik2 = null, detayNo = 0;
 
 function parselKatmaniniGuncelle() {
   harita.getSource("parsel")?.setData({
@@ -336,6 +374,7 @@ async function detayGoster(p) {
       <div class="lbl">Önümüzdeki 7 gün için önerilen sulama</div>
       <div class="big"><b style="color:${renk}">${s.ihtiyac.toFixed(1)}</b><span>mm · dekar başına ${s.ihtiyac.toFixed(1)} m³</span></div>
       <div class="verdict" style="color:${renk}">${durumMetni[s.durum]}</div>
+      ${s.durum === "ok" && s.dn.kc <= 0.4 ? `<div class="why" style="color:var(--text)">Kış döneminde buğday çok az su tüketir; yağış yeterli. Bölgede asıl sulama dönemi <b>Nisan – Haziran</b>. Aşağıdaki sezon modeline bak.</div>` : ""}
       <div class="why">Bitki su tüketimi <b>${s.etc.toFixed(1)} mm</b> (ET₀ ${s.et0.toFixed(1)} × Kc ${s.dn.kc}) − etkili yağış <b>${s.etkiliYagis.toFixed(1)} mm</b>${p.gecici ? "" : `<br>Parsel toplamı: <b>${Math.round(m3).toLocaleString("tr-TR")} m³</b> su`}</div>
     </div>
     <div class="kpis">
@@ -346,8 +385,11 @@ async function detayGoster(p) {
     </div>
     <div class="chartbox"><p class="h">Su dengesi · geçen 7 gün ve önümüzdeki 7 gün</p><canvas id="grafik"></canvas></div>
     ${p.gecici ? `<button class="btn" id="kaydet">Bu noktayı parsel olarak ekle</button>` : ""}
-    <div class="note"><b>Yöntem:</b> Bitki su tüketimi FAO-56 yöntemiyle (ET₀ × Kc) hesaplanır; Kc buğdayın gelişim dönemine göre değişir. Yağışın %80'i etkili kabul edilir. Veri: Open-Meteo (hava, toprak nemi), uydu: Esri / Sentinel-2. Prototip: NDVI ve verim tahmini sonraki sürümde.</div>`;
+    <div class="chartbox" id="sezon"><p class="h">Sezon su bütçesi · ${SEZON.ad}</p>
+      <div class="skel" style="width:70%"></div><div class="skel" style="width:50%;margin-top:10px"></div></div>
+    <div class="note"><b>Yöntem:</b> Bitki su tüketimi FAO-56 yöntemiyle (ET₀ × Kc) hesaplanır; Kc buğdayın gelişim dönemine göre değişir. Yağışın %80'i etkili kabul edilir. Sezon modeli günlük toprak su dengesidir: kök bölgesi kapasitesi ${TAW} mm, su açığı ${RAW.toFixed(0)} mm'yi geçince sulama yapılır. Veri: Open-Meteo (hava, toprak nemi, geçmiş arşiv), uydu: Esri / Sentinel-2. NDVI ve verim tahmini sonraki sürümde.</div>`;
   grafikCiz(s);
+  sezonGoster(p, ++detayNo);
   if (p.gecici) $("kaydet").onclick = () => {
     const ad = prompt("Parsel adı", "Yeni parsel"); if (!ad) return;
     const yeni = { ...p, id: "ozel-" + Date.now(), ad, ilce: "Kullanıcı parseli", gecici: false, sonuc: s };
@@ -356,6 +398,43 @@ async function detayGoster(p) {
     if (ozelNokta) { ozelNokta.remove(); ozelNokta = null; }
     etiketEkle(yeni); listeCiz(); ozetCiz(); parselSec(yeni.id);
   };
+}
+
+async function sezonGoster(p, no) {
+  let z;
+  try { z = await sezonVerisi(p.enlem, p.boylam); }
+  catch { if (no === detayNo) $("sezon").innerHTML = '<p class="h">Sezon su bütçesi</p><div class="meta">Arşiv verisine ulaşılamadı.</div>'; return; }
+  if (no !== detayNo) return; // bu arada başka parsel seçildi
+  const ayAd = (a) => new Date(a + "-01").toLocaleDateString("tr-TR", { month: "short" });
+  const ilk = z.sulamalar[0], son = z.sulamalar[z.sulamalar.length - 1];
+  const tarih = (t) => new Date(t).toLocaleDateString("tr-TR", { day: "numeric", month: "long" });
+  $("sezon").innerHTML = `<p class="h">Sezon su bütçesi · ${SEZON.ad}</p>
+    <div class="kpis" style="margin-bottom:12px">
+      <div class="kpi"><span>Toplam sulama ihtiyacı</span><b style="color:var(--warn)">${z.topSulama.toFixed(0)} <small>mm</small></b></div>
+      <div class="kpi"><span>Sulama sayısı</span><b>${z.sulamalar.length} <small>kez</small></b></div>
+      <div class="kpi"><span>Bitki su tüketimi</span><b>${z.topEtc.toFixed(0)} <small>mm</small></b></div>
+      <div class="kpi"><span>Etkili yağış</span><b>${z.topYagis.toFixed(0)} <small>mm</small></b></div>
+    </div>
+    <div class="meta" style="margin-bottom:10px">${z.sulamalar.length
+      ? `Sulamalar <b style="color:var(--text)">${tarih(ilk.tarih)}</b> ile <b style="color:var(--text)">${tarih(son.tarih)}</b> arasında gerekti.${p.gecici ? "" : ` Bu parsel için toplam <b style="color:var(--text)">${Math.round(z.topSulama * p.alan_da).toLocaleString("tr-TR")} m³</b> su.`}`
+      : "Geçen sezon yağış yeterliydi, sulama gerekmedi."}</div>
+    <canvas id="grafik2"></canvas>`;
+  const ay = Object.keys(z.aylar);
+  if (grafik2) grafik2.destroy();
+  grafik2 = new Chart($("grafik2"), {
+    type: "bar",
+    data: { labels: ay.map(ayAd), datasets: [
+      { label: "Bitki tüketimi", data: ay.map(a => +z.aylar[a].etc.toFixed(1)), backgroundColor: "#f2b84b", borderRadius: 3 },
+      { label: "Etkili yağış", data: ay.map(a => +z.aylar[a].yagis.toFixed(1)), backgroundColor: "#5aa9e6", borderRadius: 3 },
+      { label: "Sulama", data: ay.map(a => +z.aylar[a].sulama.toFixed(1)), backgroundColor: "#ef6a5b", borderRadius: 3 },
+    ]},
+    options: { responsive: true, maintainAspectRatio: false, animation: { duration: 400 },
+      plugins: { legend: { labels: { color: "#8a9a90", boxWidth: 10, font: { size: 11 } } },
+        tooltip: { callbacks: { label: (c) => c.dataset.label + ": " + c.parsed.y + " mm" } } },
+      scales: { x: { ticks: { color: "#8a9a90", font: { size: 10 } }, grid: { display: false } },
+        y: { ticks: { color: "#8a9a90", font: { size: 10 } }, grid: { color: "#1f2b25" }, beginAtZero: true,
+          title: { display: true, text: "mm / ay", color: "#8a9a90", font: { size: 10 } } } } },
+  });
 }
 
 function grafikCiz(s) {
