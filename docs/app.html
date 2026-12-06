@@ -1038,12 +1038,12 @@ function ndviSakla(p, d) {
 }
 const haritaBellek = new Map();   // sahne id → hesaplanmış piksel verisi (harita için)
 
-// Aykırı değer: ±24 gündeki komşuların medyanından 0.15'ten fazla düşükse (pus, kar, bulut kaçağı)
+// Aykırı değer: iki komşusunun da (±30 gün) 0.12'den fazla altına düşen tek ölçüm (pus, kar, bulut kaçağı).
+// Hızlı yeşillenme ya da hasat gibi gerçek değişimler tek yönlü olduğu için elenmez.
 function aykiriIsaretle(l) {
   l.forEach((r, i) => {
-    const t = Date.parse(r.tarih);
-    const k = l.filter((x, j) => j !== i && Math.abs(Date.parse(x.tarih) - t) <= 24 * 864e5).map(x => x.ort).sort((a, b) => a - b);
-    r.aykiri = k.length >= 2 && r.ort < k[Math.floor(k.length / 2)] - 0.15;
+    const o = l[i - 1], s = l[i + 1], t = Date.parse(r.tarih), yakin = (x) => x && Math.abs(Date.parse(x.tarih) - t) <= 30 * 864e5;
+    r.aykiri = yakin(o) && yakin(s) && r.ort < Math.min(o.ort, s.ort) - 0.12;
   });
 }
 
@@ -1138,7 +1138,7 @@ async function ndviGoster(p, d, tarih, no, durumYazi) {
     </div>
     <div class="chartbox"><p class="h">NDVI zaman serisi · noktaya tıkla, o günün haritası açılsın</p><canvas id="grafik"></canvas></div>
     <div class="note">Kaynak: Copernicus Sentinel-2 L2A (10 m), Earth Search / AWS. Her 8 günlük dönemde en az bulutlu görüntü kullanılır; bulut, gölge, su ve kar pikselleri
-      sahne sınıflandırmasıyla (SCL) elenir, tarlanın %60'ından azı görünen görüntüler atlanır. Komşu ölçümlerden 0.15'ten fazla düşük değerler (pus, kar kaçağı) şüpheli sayılır ve grafikte gri gösterilir.
+      sahne sınıflandırmasıyla (SCL) elenir, tarlanın %60'ından azı görünen görüntüler atlanır. İki komşu ölçümün de 0.12'den fazla altına düşen tekil değerler (pus, kar kaçağı) şüpheli sayılır ve grafikte gri gösterilir.
       Sonuçlar bu tarayıcıda saklanır; “Yenile” tüm geçmişi yeniden hesaplar.</div>`;
   $("ndviYenile").onclick = () => uyduSekmesi(p, ++detayNo, true);
   const etiket = (r) => new Date(r.tarih).toLocaleDateString("tr-TR", { day: "numeric", month: "short", year: "2-digit" });
