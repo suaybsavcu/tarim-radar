@@ -140,7 +140,7 @@ footer a:hover{color:var(--text)}
     <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 8z"/></svg></div>
       <h3>Hava ve toprak nemi</h3><p>Geçen ve gelecek 7 günün yağışı, sıcaklığı, rüzgârı, buharlaşması ve kök bölgesi toprak nemi.</p></div>
     <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M10 18h4"/></svg></div>
-      <h3>Her cihazda</h3><p>Telefonda tarlanın başında da çalışır. Hesap açarsan parsellerin tüm cihazlarında senkron olur.</p></div>
+      <h3>Rapor ve WhatsApp</h3><p>Parsel raporunu PDF olarak indir. Sulama zamanı geldiğinde sabah WhatsApp uyarısı al.</p></div>
   </div>
 </div></section>
 
@@ -171,7 +171,8 @@ footer a:hover{color:var(--text)}
     <div class="row"><span>Buğday Kc (kış → dane dolumu)</span><code>0.4 → 1.15</code></div>
     <div class="row"><span>Etkili yağış</span><code>0.8 × P</code></div>
     <div class="row"><span>Kullanılabilir su</span><code>TAW = toprak × kök derinliği</code></div>
-    <div class="row"><span>Sulama zamanı</span><code>su açığı &gt; 0.55 × TAW</code></div>
+    <div class="row"><span>Su dengesi (günlük)</span><code>Dᵢ = Dᵢ₋₁ + ETc − 0.8P</code></div>
+    <div class="row"><span>Sulama zamanı</span><code>D &gt; 0.55 × TAW</code></div>
     <div class="row"><span>Bitki sağlığı</span><code>NDVI = (NIR − Kırmızı) / (NIR + Kırmızı)</code></div>
   </div>
 </div></section>
@@ -187,7 +188,7 @@ footer a:hover{color:var(--text)}
 
 <section id="sss"><div class="wrap faq" style="max-width:820px">
   <div class="sh"><p class="k">SSS</p><h2>Sık sorulanlar</h2></div>
-  <details><summary>Ücretli mi?</summary><p>Hayır. Pilot süresince ücretsiz. Kayıt olmadan da kullanabilirsin; hesap açarsan parsellerin bulutta saklanır.</p></details>
+  <details><summary>Ücretli mi?</summary><p>Hayır. Pilot süresince ücretsiz. Kayıt olmadan da kullanabilirsin; hesap açarsan parsellerin bulutta saklanır ve isteğe bağlı WhatsApp sulama uyarısı alabilirsin.</p></details>
   <details><summary>Kışın neden sulama önerisi 0 çıkıyor?</summary><p>Kışlık buğday kış aylarında çok az su tüketir ve yağış genellikle yeterlidir. Bölgede asıl sulama dönemi Nisan–Haziran arasıdır. Sezon planı sekmesi tüm yılı gösterir.</p></details>
   <details><summary>Uydu görüntüsü ne sıklıkla güncellenir?</summary><p>Sentinel-2 bölgeyi yaklaşık 5 günde bir görüntüler. Bulutlu günler otomatik olarak elenir.</p></details>
   <details><summary>Sonuçlar ne kadar doğru?</summary><p>Hesaplar uluslararası FAO-56 yöntemine dayanır ama yerel ölçümün yerini tutmaz. Toprak analizi ve sahadaki gözlemlerinle birlikte kullan. Toprak tipini ve ekim tarihini doğru girmek sonucu en çok iyileştiren şeydir.</p></details>
@@ -200,7 +201,7 @@ footer a:hover{color:var(--text)}
 
 <footer><div class="wrap">
   <div>© 2026 Tarım Radar · Diyarbakır'da geliştirildi · Şuayb Savcu</div>
-  <div style="display:flex;gap:18px"><a href="https://github.com/suaybsavcu/tarim-radar">GitHub</a><a href="#yontem">Yöntem</a><a href="app.html">Uygulama</a></div>
+  <div style="display:flex;gap:18px"><a href="https://github.com/suaybsavcu/tarim-radar">GitHub</a><a href="#yontem">Yöntem</a><a href="app.html">Uygulama</a><a href="kvkk.html">KVKK</a></div>
 </div></footer>
 </body>
 </html>

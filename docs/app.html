@@ -300,50 +300,79 @@ const arsivGetir = (lat, lon, bas, son) => getir("a" + yv(lat) + yv(lon) + bas +
   "&daily=et0_fao_evapotranspiration,precipitation_sum&timezone=Europe%2FIstanbul");
 const iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 
-function haftalik(p, v) {
-  const d = v.daily, i0 = Math.max(0, d.time.indexOf(iso(new Date())));
+const ILK_ACIK = 0.5;   // ekimde kök bölgesi yarı dolu kabul edilir (yaz sonu kuru toprak + ilk yağışlar)
+// Günlük kova modeli: [{tarih, et0, yagis}] → her gün için su açığı ve sulamalar
+function kovaModeli(p, ekim, gunler) {
+  const TAW = TOPRAK[p.toprak].taw * KOK_DERINLIK, RAW = P_ORAN * TAW, ver = YONTEM[p.yontem].ver;
+  let acik = ILK_ACIK * TAW;
+  const seri = [], sulamalar = [];
+  for (const g of gunler) {
+    const kc = gelisim(ekim, new Date(g.tarih + "T12:00")).kc;
+    const etc = (g.et0 || 0) * kc, yagis = (g.yagis || 0) * ETKILI_YAGIS;
+    acik = Math.min(TAW, Math.max(0, acik + etc - yagis));
+    let net = 0;
+    if (kc > 0 && acik > RAW && g.sula !== false) { net = acik; acik = 0; sulamalar.push({ tarih: g.tarih, net, brut: net / ver }); }
+    seri.push({ tarih: g.tarih, etc, yagis, acik, net });
+  }
+  return { TAW, RAW, ver, seri, sulamalar };
+}
+
+// Bu hafta: ekimden bugüne gerçekleşen hava (arşiv + son 7 gün) ile su dengesi, sonra 7 günlük tahmin
+async function haftalikHesap(p) {
+  const v = await tahminGetir(p.lat, p.lon);
+  const d = v.daily, bugunS = iso(new Date()), i0 = Math.max(0, d.time.indexOf(bugunS));
   const ileri = (k) => d[k].slice(i0, i0 + 7);
   const top = (a) => a.reduce((s, x) => s + (x || 0), 0);
-  const ekim = ekimTarihi(p.ekim);
+  const ekim = ekimTarihi(p.ekim), dn = gelisim(ekim, new Date());
   const kc = d.time.map(t => gelisim(ekim, new Date(t + "T12:00")).kc);
+  // Ekimden tahmin penceresinin başına kadar arşiv
+  let gunler = [];
+  const ilk = new Date(d.time[0] + "T00:00");
+  if (ekim < ilk) {
+    const a = await arsivGetir(p.lat, p.lon, iso(ekim), iso(new Date(ilk.getTime() - 864e5)));
+    gunler = a.daily.time.map((t, i) => ({ tarih: t, et0: a.daily.et0_fao_evapotranspiration[i], yagis: a.daily.precipitation_sum[i] }));
+  }
+  d.time.forEach((t, i) => { if (new Date(t + "T12:00") >= ekim) gunler.push({ tarih: t, et0: d.et0_fao_evapotranspiration[i], yagis: d.precipitation_sum[i], sula: false }); });
+  const m = kovaModeli(p, ekim, gunler);
+  // Bugünkü açık; sonra 7 gün ileriye bak: eşik aşılıyorsa sulama tarihi ve miktarı
+  const bi = m.seri.findIndex(x => x.tarih === bugunS);
+  const acikBugun = bi >= 0 ? m.seri[bi].acik : (m.seri.at(-1)?.acik ?? 0);
+  const sulama = bi >= 0 ? m.seri.slice(bi, bi + 7).find(x => x.acik > m.RAW) : null;
+  const gunSonra = sulama ? Math.round((Date.parse(sulama.tarih) - Date.parse(bugunS)) / 864e5) : null;
   const etc = ileri("et0_fao_evapotranspiration").reduce((s, x, i) => s + (x || 0) * kc[i0 + i], 0);
   const yagis = top(ileri("precipitation_sum"));
-  const net = Math.max(0, etc - yagis * ETKILI_YAGIS);
-  const dn = gelisim(ekim, new Date());
   const h = v.hourly, simdi = Date.now();
   let ni = 0, en = Infinity;
   h.time.forEach((t, i) => { const f = Math.abs(new Date(t).getTime() - simdi); if (f < en && h.soil_moisture_9_to_27cm[i] != null) { en = f; ni = i; } });
+  const brut = sulama ? sulama.acik / m.ver : 0;
   return {
-    gunler: d.time, i0, dn, etc, yagis, net, brut: net / YONTEM[p.yontem].ver, nem: h.soil_moisture_9_to_27cm[ni],
-    durum: dn.kc === 0 ? "yok" : net < 3 ? "ok" : net < 15 ? "warn" : "bad",
+    gunler: d.time, i0, dn, etc, yagis, brut, net: sulama ? sulama.acik : 0, nem: h.soil_moisture_9_to_27cm[ni],
+    TAW: m.TAW, RAW: m.RAW, acik: acikBugun, kalan: m.TAW - acikBugun, sulamaTarih: sulama?.tarih, gunSonra,
+    durum: dn.kc === 0 ? "yok" : !sulama ? (acikBugun > 0.7 * m.RAW ? "warn" : "ok") : gunSonra <= 2 ? "bad" : "warn",
     tmax: Math.max(...ileri("temperature_2m_max")), tmin: Math.min(...ileri("temperature_2m_min")),
     ruzgar: Math.max(...ileri("wind_speed_10m_max")), yon: d.wind_direction_10m_dominant[i0],
     seriYagis: d.precipitation_sum, seriEtc: d.et0_fao_evapotranspiration.map((x, i) => +((x || 0) * kc[i]).toFixed(2)),
+    seriAcik: d.time.map(t => { const x = m.seri.find(s => s.tarih === t); return x ? +x.acik.toFixed(1) : null; }),
   };
 }
 
-// Geçen sezon: günlük toprak su dengesi simülasyonu
-async function sezon(p) {
+// Geçmiş bir sezonun simülasyonu (geri = kaç sezon önce)
+async function sezon(p, geri = 1) {
   const b = new Date();
-  const ekim = ekimTarihi(p.ekim, new Date(b.getFullYear() - 1, b.getMonth(), b.getDate()));
-  const hasat = new Date(ekim.getTime() + 240 * 864e5), sinir = new Date(b.getTime() - 6 * 864e5);
+  const ekim = ekimTarihi(p.ekim, new Date(b.getFullYear() - geri, b.getMonth(), b.getDate()));
+  const hasat = new Date(ekim.getTime() + 240 * 864e5), sinir = new Date(b.getTime() - 8 * 864e5);
   const v = await arsivGetir(p.lat, p.lon, iso(ekim), iso(hasat < sinir ? hasat : sinir));
-  const TAW = TOPRAK[p.toprak].taw * KOK_DERINLIK, RAW = P_ORAN * TAW, ver = YONTEM[p.yontem].ver;
-  let acik = 0, topEtc = 0, topYagis = 0, topNet = 0;
-  const aylar = {}, sulamalar = [];
-  v.daily.time.forEach((t, i) => {
-    const kc = gelisim(ekim, new Date(t + "T12:00")).kc;
-    const etc = (v.daily.et0_fao_evapotranspiration[i] || 0) * kc;
-    const yagis = (v.daily.precipitation_sum[i] || 0) * ETKILI_YAGIS;
-    acik = Math.max(0, acik + etc - yagis);
-    let net = 0;
-    if (acik > RAW) { net = acik; acik = 0; sulamalar.push({ tarih: t, net, brut: net / ver }); }
-    const ay = t.slice(0, 7);
+  const gunler = v.daily.time.map((t, i) => ({ tarih: t, et0: v.daily.et0_fao_evapotranspiration[i], yagis: v.daily.precipitation_sum[i] }));
+  const m = kovaModeli(p, ekim, gunler);
+  const aylar = {};
+  let topEtc = 0, topYagis = 0, topNet = 0;
+  for (const g of m.seri) {
+    const ay = g.tarih.slice(0, 7);
     aylar[ay] ??= { etc: 0, yagis: 0, sulama: 0 };
-    aylar[ay].etc += etc; aylar[ay].yagis += yagis; aylar[ay].sulama += net / ver;
-    topEtc += etc; topYagis += yagis; topNet += net;
-  });
-  return { ekim, TAW, RAW, aylar, sulamalar, topEtc, topYagis, topNet, topBrut: topNet / ver };
+    aylar[ay].etc += g.etc; aylar[ay].yagis += g.yagis; aylar[ay].sulama += g.net / m.ver;
+    topEtc += g.etc; topYagis += g.yagis; topNet += g.net;
+  }
+  return { ekim, TAW: m.TAW, RAW: m.RAW, aylar, sulamalar: m.sulamalar, topEtc, topYagis, topNet, topBrut: topNet / m.ver };
 }
 
 /* ===== 3. Geometri ===== */
@@ -362,7 +391,7 @@ const dekar = (h) => alanM2(h) / 1000;
 /* ===== 4. Parsel deposu ===== */
 let PARSELLER = [];
 try { PARSELLER = JSON.parse(localStorage.getItem("tr-parseller-v2") || "[]"); } catch {}
-const yerelKaydet = () => { try { localStorage.setItem(yerelAnahtar(), JSON.stringify(PARSELLER.map(({ sonuc, hata, ...r }) => r))); } catch {} };
+const yerelKaydet = () => { try { localStorage.setItem(yerelAnahtar(), JSON.stringify(PARSELLER.map(({ sonuc, hata, sezonlar, ...r }) => r))); } catch {} };
 function kaydet(p) { yerelKaydet(); if (p) bulutaYaz(p); }
 function yeniParsel(halka, ad) {
   const [lon, lat] = merkez(halka);
@@ -421,11 +450,30 @@ function hesapButonu() {
 function modal(html) { $("modalKutu").innerHTML = html; $("modal").classList.add("show"); }
 const modalKapat = () => $("modal").classList.remove("show");
 $("modal").addEventListener("click", (e) => { if (e.target.id === "modal") modalKapat(); });
+async function hesapModali() {
+  modal(`<h3>Hesabın</h3><p>${kacis(kullanici.email)} ile giriş yaptın. Parsellerin bulutta saklanıyor.</p>
+    <p style="margin:0 0 6px;color:var(--text);font-weight:600">WhatsApp sulama uyarısı</p>
+    <p>Tarlalarından birinde 2 gün içinde sulama gerektiğinde sabah WhatsApp mesajı alırsın.</p>
+    <input id="tel" type="tel" placeholder="05xx xxx xx xx" autocomplete="tel">
+    <label style="display:flex;gap:8px;align-items:flex-start;font-size:12.5px;color:var(--muted);margin-bottom:12px;line-height:1.5">
+      <input id="onay" type="checkbox" style="width:auto;margin:3px 0 0">
+      <span>Telefon numaramın sulama uyarıları için işlenmesine ve WhatsApp üzerinden mesaj almaya açık rıza veriyorum. <a href="kvkk.html" target="_blank" style="color:var(--accent)">Aydınlatma metni</a></span></label>
+    <div class="satir"><button class="btn danger" id="cikis">Çıkış yap</button><button class="btn" id="profilKaydet">Kaydet</button></div>
+    <div class="meta" id="profilDurum"></div>`);
+  $("cikis").onclick = async () => { await sb.auth.signOut(); modalKapat(); };
+  const { data } = await sb.from("profiller").select("*").eq("user_id", kullanici.id).maybeSingle();
+  if (data) { $("tel").value = data.telefon || ""; $("onay").checked = !!data.whatsapp_onay; }
+  $("profilKaydet").onclick = async () => {
+    const tel = $("tel").value.trim(), onay = $("onay").checked;
+    if (onay && tel.replace(/\D/g, "").length < 10) return $("profilDurum").textContent = "Geçerli bir telefon numarası yaz.";
+    const { error } = await sb.from("profiller").upsert({ user_id: kullanici.id, telefon: tel || null, whatsapp_onay: onay,
+      onay_tarihi: onay ? new Date().toISOString() : null, guncelleme: new Date().toISOString() });
+    $("profilDurum").textContent = error ? "Hata: " + error.message : onay ? "Kaydedildi. Uyarılar bu numaraya gelecek." : "Kaydedildi. WhatsApp uyarıları kapalı.";
+  };
+}
 $("hesapBtn").onclick = () => {
   if (!sb) return modal(`<h3>Yerel mod</h3><p>Parsellerin şu an yalnızca bu tarayıcıda saklanıyor. Hesap sistemi etkinleştirildiğinde giriş yapıp parsellerini tüm cihazlarında görebileceksin.</p><button class="btn" onclick="modalKapat()">Tamam</button>`);
-  if (kullanici) return modal(`<h3>Hesabın</h3><p>${kacis(kullanici.email)} ile giriş yaptın. Parsellerin bulutta saklanıyor.</p>
-    <div class="satir"><button class="btn ghost" onclick="modalKapat()">Kapat</button><button class="btn danger" id="cikis">Çıkış yap</button></div>`) ||
-    ($("cikis").onclick = async () => { await sb.auth.signOut(); modalKapat(); });
+  if (kullanici) return hesapModali();
   modal(`<h3>Giriş yap</h3><p>E-posta adresini yaz, sana bir giriş bağlantısı gönderelim. Şifre gerekmez; hesabın yoksa otomatik oluşturulur.</p>
     <input id="eposta" type="email" placeholder="ornek@eposta.com" autocomplete="email">
     <div class="satir"><button class="btn ghost" onclick="modalKapat()">Vazgeç</button><button class="btn" id="gonder">Bağlantı gönder</button></div>
@@ -606,7 +654,7 @@ function noktaAnaliz(lat, lon) {
 
 /* ===== 8. Hesap ve liste ===== */
 async function hesapla(p) {
-  try { p.sonuc = haftalik(p, await tahminGetir(p.lat, p.lon)); p.hata = false; }
+  try { p.sonuc = await haftalikHesap(p); p.hata = false; }
   catch { p.hata = true; }
   listeCiz(); ozetCiz(); parselKatmani();
 }
@@ -655,10 +703,12 @@ function detayGoster(p, sekme) {
   $("detail").innerHTML = `
     <div class="dtitle"><div><h2>${kacis(p.ad)}</h2>
       <div class="meta">${p.gecici ? "Anlık nokta analizi" : p.alan + " dekar · " + TOPRAK[p.toprak].ad + " · " + YONTEM[p.yontem].ad}<br>${p.lat}, ${p.lon}</div></div>
-      <span class="tag">${dn.ad}</span></div>
+      <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><span class="tag">${dn.ad}</span>
+      ${p.gecici ? "" : '<button class="hesapbtn" id="raporBtn" title="Parsel raporunu PDF olarak indir">⬇ Rapor (PDF)</button>'}</div></div>
     <div class="tabs"><button data-s="hafta">Bu hafta</button><button data-s="sezon">Sezon</button>${p.gecici ? "" : '<button data-s="uydu">Uydu</button><button data-s="bilgi">Tarla</button>'}</div>
     <div id="icerik"></div>`;
   document.querySelectorAll(".tabs button").forEach(b => { b.classList.toggle("on", b.dataset.s === sekme); b.onclick = () => detayGoster(p, b.dataset.s); });
+  if (!p.gecici) $("raporBtn").onclick = () => raporOlustur(p);
   if (sekme !== "uydu") ndviTemizle();
   ({ hafta: haftaSekmesi, sezon: sezonSekmesi, uydu: uyduSekmesi, bilgi: bilgiSekmesi })[sekme](p, no);
 }
@@ -668,48 +718,71 @@ const m3 = (mm, p) => Math.round(mm * p.alan).toLocaleString("tr-TR");
 async function haftaSekmesi(p, no) {
   $("icerik").innerHTML = yukleniyor();
   let s;
-  try { s = p.sonuc && !p.gecici ? p.sonuc : haftalik(p, await tahminGetir(p.lat, p.lon)); }
+  try { s = p.sonuc && !p.gecici ? p.sonuc : await haftalikHesap(p); }
   catch { if (no === detayNo) $("icerik").innerHTML = `<div class="meta">Hava servisine ulaşılamadı. Biraz sonra tekrar dene.</div>`; return; }
   if (no !== detayNo) return;
   const renk = RENK[s.durum];
   $("icerik").innerHTML = `
     <div class="reco" style="border-color:${renk}55">
-      <div class="lbl">Önümüzdeki 7 gün için verilecek su</div>
-      <div class="big"><b style="color:${renk}">${s.brut.toFixed(1)}</b><span>mm${p.gecici ? "" : ` · tarla için <b style="color:var(--text)">${m3(s.brut, p)} m³</b>`}</span></div>
-      <div class="verdict" style="color:${renk}">${durumMetni[s.durum]}</div>
-      <div class="why">Bitki tüketimi <b>${s.etc.toFixed(1)} mm</b> − etkili yağış <b>${(s.yagis * ETKILI_YAGIS).toFixed(1)} mm</b> = net <b>${s.net.toFixed(1)} mm</b>,
-        ${YONTEM[p.yontem].ad.toLowerCase()} randımanı %${YONTEM[p.yontem].ver * 100}</div>
-      ${s.durum === "ok" && s.dn.kc <= 0.45 ? `<div class="why" style="color:var(--text)">Buğday şu an kış döneminde ve çok az su tüketiyor. Bölgede asıl sulama dönemi <b>Nisan – Haziran</b>. Tüm sezonu görmek için <b>Sezon planı</b> sekmesine bak.</div>` : ""}
+      <div class="lbl">Sulama önerisi · önümüzdeki 7 gün</div>
+      ${s.dn.kc === 0 ? `<div class="verdict" style="margin-top:6px">Ürün dönemi dışında</div><div class="why">Ekim tarihi henüz gelmedi ya da hasat geçti. Ekim tarihini <b>Tarla</b> sekmesinden kontrol et.</div>`
+      : s.sulamaTarih ? `
+      <div class="big"><b style="color:${renk}">${s.brut.toFixed(0)}</b><span>mm${p.gecici ? "" : ` · tarla için <b style="color:var(--text)">${m3(s.brut, p)} m³</b>`}</span></div>
+      <div class="verdict" style="color:${renk}">${s.gunSonra <= 0 ? "Bugün sula" : s.gunSonra === 1 ? "Yarın sula" : new Date(s.sulamaTarih).toLocaleDateString("tr-TR", { day: "numeric", month: "long", weekday: "long" }) + " sula"}</div>
+      <div class="why">O gün toprak su açığı ${s.RAW.toFixed(0)} mm eşiğini geçiyor. Önerilen miktar açığı kapatır (${YONTEM[p.yontem].ad.toLowerCase()} randımanı %${YONTEM[p.yontem].ver * 100}).</div>`
+      : `
+      <div class="big"><b style="color:${renk}">Gerek yok</b></div>
+      <div class="verdict" style="color:${renk}">${s.durum === "warn" ? "Önümüzdeki 7 günde sulama gerekmiyor, ama toprak kurumaya yakın" : "Önümüzdeki 7 günde sulama gerekmiyor"}</div>
+      <div class="why">Bu hafta bitki tüketimi <b>${s.etc.toFixed(1)} mm</b>, beklenen yağış <b>${s.yagis.toFixed(1)} mm</b>.</div>
+      ${s.dn.kc <= 0.45 ? `<div class="why" style="color:var(--text)">Buğday kış döneminde çok az su tüketir. Bölgede asıl sulama dönemi <b>Nisan – Haziran</b>; beklentiyi <b>Sezon</b> sekmesinde gör.</div>` : ""}`}
     </div>
+    ${s.dn.kc === 0 ? "" : `<div class="kpi" style="margin-bottom:8px"><span>Kök bölgesinde kalan kullanılabilir su (ekimden bugüne günlük su dengesi)</span>
+      <b>${s.kalan.toFixed(0)} <small>/ ${s.TAW.toFixed(0)} mm · %${(100 * s.kalan / s.TAW).toFixed(0)}</small></b>
+      <div class="zones" style="margin:8px 0 4px;background:#1f2b25"><i style="width:${100 * s.kalan / s.TAW}%;background:${s.acik > s.RAW * 0.7 ? "var(--warn)" : "var(--rain)"}"></i></div>
+      <div class="zlbl"><span>Kuru</span><span>Sulama eşiği %${(100 * (1 - P_ORAN)).toFixed(0)}</span><span>Dolu</span></div></div>`}
     <div class="kpis">
       <div class="kpi"><span>🌧 Yağış (7 gün)</span><b>${s.yagis.toFixed(1)} <small>mm</small></b></div>
       <div class="kpi"><span>💧 Toprak nemi (9-27 cm)</span><b>${s.nem != null ? (s.nem * 100).toFixed(0) : "–"} <small>% hacim</small></b></div>
       <div class="kpi"><span>🌡 Sıcaklık (min / maks)</span><b>${s.tmin.toFixed(0)}° / ${s.tmax.toFixed(0)}°</b></div>
       <div class="kpi"><span>💨 Rüzgar (maks)</span><b><span class="arrow" style="transform:rotate(${(s.yon ?? 0) + 180}deg)">↑</span> ${s.ruzgar.toFixed(0)} <small>km/s</small></b></div>
     </div>
-    <div class="chartbox"><p class="h">Su dengesi · geçen 7 gün ve önümüzdeki 7 gün</p><canvas id="grafik"></canvas></div>
+    <div class="chartbox"><p class="h">Yağış, bitki tüketimi ve su açığı · geçen ve gelecek 7 gün</p><canvas id="grafik"></canvas></div>
     ${p.gecici ? `<button class="btn" style="margin-top:14px" id="buradanCiz">Burada tarla çiz</button>` : ""}
     ${yontemNotu()}`;
   const gecmis = (i) => i < s.i0;
   grafikKur({ data: { labels: s.gunler.map(t => new Date(t).toLocaleDateString("tr-TR", { day: "numeric", month: "short" })), datasets: [
     { type: "bar", label: "Yağış (mm)", data: s.seriYagis, backgroundColor: s.seriYagis.map((_, i) => gecmis(i) ? "rgba(90,169,230,.35)" : "#5aa9e6"), borderRadius: 3 },
     { type: "line", label: "Bitki tüketimi (mm)", data: s.seriEtc, borderColor: "#f2b84b", backgroundColor: "#f2b84b", pointRadius: 2, tension: .35, borderWidth: 2,
-      segment: { borderDash: (c) => gecmis(c.p1DataIndex) ? [4, 4] : undefined } } ] } },
+      segment: { borderDash: (c) => gecmis(c.p1DataIndex) ? [4, 4] : undefined } },
+    ...(s.dn.kc === 0 ? [] : [{ type: "line", label: "Su açığı (mm)", data: s.seriAcik, yAxisID: "y2", borderColor: "#ef6a5b", backgroundColor: "#ef6a5b", pointRadius: 0, borderWidth: 1.5, tension: .3 }]) ] } },
     { title: (c) => c[0].label + (gecmis(c[0].dataIndex) ? " · gerçekleşen" : " · tahmin") });
+  if (s.dn.kc !== 0) { grafik.options.scales.y2 = { position: "right", beginAtZero: true, suggestedMax: s.RAW, grid: { display: false }, ticks: { color: "#ef6a5b", font: { size: 10 } } }; grafik.update(); }
   if (p.gecici) $("buradanCiz").onclick = () => cizimBaslat("cokgen");
 }
 
 async function sezonSekmesi(p, no) {
   $("icerik").innerHTML = yukleniyor();
-  let z;
-  try { z = await sezon(p); }
+  let z, gecmis;
+  try { gecmis = await Promise.all([1, 2, 3, 4, 5].map(g => sezon(p, g).catch(() => null))); z = gecmis[0]; if (!z) throw 0; }
   catch { if (no === detayNo) $("icerik").innerHTML = `<div class="meta">Geçmiş hava arşivine ulaşılamadı.</div>`; return; }
   if (no !== detayNo) return;
+  p.sezonlar = gecmis.filter(Boolean);
   const t = (d) => new Date(d).toLocaleDateString("tr-TR", { day: "numeric", month: "long" });
   const ayAd = (a) => new Date(a + "-01").toLocaleDateString("tr-TR", { month: "short" });
+  const ok = p.sezonlar, med = (a) => { const b = [...a].sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; };
+  const ilkGun = ok.filter(x => x.sulamalar.length).map(x => (Date.parse(x.sulamalar[0].tarih) - Date.parse(x.ekim.getFullYear() + 1 + "-01-01")) / 864e5);
+  const beklenenIlk = ilkGun.length ? new Date(new Date().getFullYear() + (new Date().getMonth() >= 7 ? 1 : 0), 0, 1 + med(ilkGun)) : null;
   $("icerik").innerHTML = `
+    <div class="reco" style="border-color:#f2b84b55">
+      <div class="lbl">Bu sezon için beklenti · son ${ok.length} sezonun gerçek havasıyla</div>
+      <div class="big"><b style="color:var(--warn)">${med(ok.map(x => x.topBrut)).toFixed(0)}</b><span>mm su (orta değer)${p.gecici ? "" : ` · tarla için ~<b style="color:var(--text)">${m3(med(ok.map(x => x.topBrut)), p)} m³</b>`}</span></div>
+      <div class="verdict">${Math.min(...ok.map(x => x.sulamalar.length))}–${Math.max(...ok.map(x => x.sulamalar.length))} sulama · ilk sulama genelde ${beklenenIlk ? beklenenIlk.toLocaleDateString("tr-TR", { day: "numeric", month: "long" }) + " civarı" : "gerekmiyor"}</div>
+      <div class="why">Kurak yılda ${Math.max(...ok.map(x => x.topBrut)).toFixed(0)} mm, yağışlı yılda ${Math.min(...ok.map(x => x.topBrut)).toFixed(0)} mm. Gerçek tarihler bu yılın yağışına göre <b>Bu hafta</b> sekmesinde netleşir.</div>
+    </div>
+    <div class="chartbox" style="margin:0 0 14px"><p class="h">Son ${ok.length} sezon</p><div class="timeline">${ok.map(x =>
+      `<div><span>${x.ekim.getFullYear()}–${String(x.ekim.getFullYear() + 1).slice(2)} · ${x.sulamalar.length} sulama${x.sulamalar.length ? " · ilk " + t(x.sulamalar[0].tarih) : ""}</span><b>${x.topBrut.toFixed(0)} mm</b></div>`).join("")}</div></div>
     <div class="reco">
-      <div class="lbl">Geçen sezonun gerçek havasıyla simülasyon · ekim ${t(z.ekim)} ${z.ekim.getFullYear()}</div>
+      <div class="lbl">Geçen sezon ayrıntısı · ekim ${t(z.ekim)} ${z.ekim.getFullYear()}</div>
       <div class="big"><b style="color:var(--warn)">${z.topBrut.toFixed(0)}</b><span>mm su${p.gecici ? "" : ` · tarla için <b style="color:var(--text)">${m3(z.topBrut, p)} m³</b>`}</span></div>
       <div class="verdict">${z.sulamalar.length} sulama gerekti</div>
       <div class="why">${z.sulamalar.length ? `İlk sulama <b>${t(z.sulamalar[0].tarih)}</b>, son sulama <b>${t(z.sulamalar.at(-1).tarih)}</b>. ` : "Yağış yeterliydi, sulama gerekmedi. "}
@@ -762,18 +835,18 @@ function bilgiSekmesi(p) {
     if ($("fEkim").value) p.ekim = $("fEkim").value.slice(5);
     if ($("fToprak").value !== p.toprak) p.toprakKaynak = "Kullanıcı";
     p.toprak = $("fToprak").value; p.yontem = $("fYontem").value;
-    p.sonuc = null; kaydet(p); listeCiz();
+    p.sonuc = null; p.sezonlar = null; kaydet(p); listeCiz();
     hesapla(p).then(() => detayGoster(p, "sezon"));
   };
   $("fSil").onclick = () => {
     if (!confirm(`“${p.ad}” silinsin mi?`)) return;
-    PARSELLER = PARSELLER.filter(x => x.id !== p.id); kaydet(); buluttanSil(p.id);
+    PARSELLER = PARSELLER.filter(x => x.id !== p.id); kaydet(); buluttanSil(p.id); try { Object.keys(localStorage).filter(k => k.startsWith("tr-ndvi-" + p.id)).forEach(k => localStorage.removeItem(k)); } catch {}
     secili = null; parselKatmani(); listeCiz(); ozetCiz(); karsilama(); ipucu();
   };
 }
 
 const yontemNotu = () => `<div class="note"><b>Yöntem:</b> FAO-56. Bitki tüketimi = ET₀ × Kc; Kc buğdayın ekimden sonraki gününe göre değişir (kış 0.4, dane dolumu 1.15).
-  Yağışın %80'i etkili sayılır. Sezon planı günlük toprak su dengesi simülasyonudur. Veri: Open-Meteo (tahmin, arşiv, toprak nemi), uydu: Esri / Sentinel-2.</div>`;
+  Yağışın %80'i etkili sayılır. Öneriler ekimden bugüne günlük kök bölgesi su dengesiyle hesaplanır (ekimde toprak yarı dolu kabul edilir). Veri: Open-Meteo (tahmin, arşiv, toprak nemi), uydu: Esri / Sentinel-2.</div>`;
 
 function grafikKur(cfg, tooltip = {}) {
   if (grafik) grafik.destroy();
@@ -842,25 +915,37 @@ function noktaIcinde(x, y, h) {
   return ic;
 }
 
+// 400 günü 4 parçada ara (STAC sayfa sınırı 100), 8 günlük kovalara böl, her kovada en az bulutlu 3 aday tut
+const KOVA_GUN = 8;
+const kovaNo = (t) => Math.floor(Date.parse(t) / 864e5 / KOVA_GUN);
 async function sahneAra(p) {
-  const bit = new Date(), bas = new Date(Date.now() - 400 * 864e5);
-  const r = await fetch(STAC_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
-    collections: ["sentinel-2-c1-l2a"], limit: 100,
-    intersects: { type: "Polygon", coordinates: [[...p.halka, p.halka[0]]] },
-    datetime: bas.toISOString() + "/" + bit.toISOString(),
-    query: { "eo:cloud_cover": { lt: 40 } },
-    sortby: [{ field: "properties.datetime", direction: "desc" }],
-  }) });
-  if (!r.ok) throw new Error("STAC " + r.status);
-  const j = await r.json(), gun = new Map();
-  for (const f of j.features || []) {
-    const t = f.properties.datetime.slice(0, 10);
+  const simdi = Date.now(), parca = 4, adim = 400 / parca;
+  const yanitlar = await Promise.all([...Array(parca)].map(async (_, k) => {
+    const bit = new Date(simdi - k * adim * 864e5), bas = new Date(simdi - (k + 1) * adim * 864e5);
+    const r = await fetch(STAC_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+      collections: ["sentinel-2-c1-l2a"], limit: 100,
+      intersects: { type: "Polygon", coordinates: [[...p.halka, p.halka[0]]] },
+      datetime: bas.toISOString() + "/" + bit.toISOString(),
+      query: { "eo:cloud_cover": { lt: 50 } },
+      sortby: [{ field: "properties.datetime", direction: "desc" }],
+    }) });
+    if (!r.ok) throw new Error("STAC " + r.status);
+    return (await r.json()).features || [];
+  }));
+  const gun = new Map();
+  for (const f of yanitlar.flat()) {
     if (!f.assets?.red || !f.assets?.nir || !f.assets?.scl) continue;
-    const o = gun.get(t);
-    if (!o || f.properties["eo:cloud_cover"] < o.properties["eo:cloud_cover"]) gun.set(t, f);
+    const t = f.properties.datetime.slice(0, 10), o = gun.get(t);
+    if (!o || f.properties["eo:cloud_cover"] < o.bulut) gun.set(t, sahneOzet(f));
   }
-  return [...gun.values()].sort((a, b) => b.properties.datetime.localeCompare(a.properties.datetime));
+  const kovalar = new Map();
+  for (const s of gun.values()) { const k = kovaNo(s.tarih); if (!kovalar.has(k)) kovalar.set(k, []); kovalar.get(k).push(s); }
+  return [...kovalar.entries()].sort((a, b) => b[0] - a[0])
+    .map(([k, l]) => ({ kova: k, adaylar: l.sort((a, b) => a.bulut - b.bulut).slice(0, 3) }));
 }
+const varlik = (a) => ({ href: a.href, "raster:bands": a["raster:bands"] });
+const sahneOzet = (f) => ({ id: f.id, tarih: f.properties.datetime.slice(0, 10), bulut: f.properties["eo:cloud_cover"],
+  assets: { red: varlik(f.assets.red), nir: varlik(f.assets.nir), scl: varlik(f.assets.scl) } });
 
 const cogOnbellek = new Map();
 const cogAc = (url) => { if (!cogOnbellek.has(url)) cogOnbellek.set(url, GeoTIFF.fromUrl(url).then(t => t.getImage())); return cogOnbellek.get(url); };
@@ -900,7 +985,7 @@ async function sahneNdvi(sahne, p) {
   }
   if (!ic) throw new Error("tarla çok küçük");
   const ort = gecerli ? top / gecerli : NaN;
-  return { tarih: sahne.properties.datetime.slice(0, 10), bulut: sahne.properties["eo:cloud_cover"],
+  return { tarih: sahne.tarih, bulut: sahne.bulut,
     ort, sapma: gecerli ? Math.sqrt(Math.max(0, top2 / gecerli - ort * ort)) : NaN, kapsama: gecerli / ic,
     degerler, K, zon, kuzey };
 }
@@ -933,73 +1018,113 @@ function ndviTemizle() {
   if (harita.getLayer("parsel-dolgu")) harita.setPaintProperty("parsel-dolgu", "fill-opacity", ["case", ["get", "secili"], 0.35, 0.22]);
 }
 
-const ndviOnbellek = new Map();   // parsel anahtarı → { sahneler, sonuclar }
+/* NDVI önbelleği: sonuçlar tarayıcıda saklanır, sadece yeni sahneler işlenir */
 const parselAnahtar = (p) => p.id + ":" + p.halka.flat().map(x => x.toFixed(5)).join(",");
+const ndviBellek = new Map();   // anahtar → { sonuclar, biten:Set(kova), guncelleme }
+function ozetAnahtar(p) {
+  let h = 0; for (const c of parselAnahtar(p)) h = (h * 31 + c.charCodeAt(0)) | 0;
+  return "tr-ndvi-" + p.id + "-" + (h >>> 0).toString(36);
+}
+function ndviYukle(p) {
+  const k = ozetAnahtar(p);
+  if (ndviBellek.has(k)) return ndviBellek.get(k);
+  let d = { sonuclar: [], biten: new Set(), guncelleme: null };
+  try { const j = JSON.parse(localStorage.getItem(k) || "null"); if (j) d = { sonuclar: j.sonuclar, biten: new Set(j.biten), guncelleme: j.guncelleme }; } catch {}
+  ndviBellek.set(k, d); return d;
+}
+function ndviSakla(p, d) {
+  try { localStorage.setItem(ozetAnahtar(p), JSON.stringify({ guncelleme: d.guncelleme, biten: [...d.biten],
+    sonuclar: d.sonuclar.map(({ degerler, K, ...r }) => r) })); } catch {}
+}
+const haritaBellek = new Map();   // sahne id → hesaplanmış piksel verisi (harita için)
 
-async function uyduSekmesi(p, no) {
-  $("icerik").innerHTML = `<div class="reco"><div class="lbl">Sentinel-2 sahneleri aranıyor…</div>
+// Aykırı değer: ±24 gündeki komşuların medyanından 0.15'ten fazla düşükse (pus, kar, bulut kaçağı)
+function aykiriIsaretle(l) {
+  l.forEach((r, i) => {
+    const t = Date.parse(r.tarih);
+    const k = l.filter((x, j) => j !== i && Math.abs(Date.parse(x.tarih) - t) <= 24 * 864e5).map(x => x.ort).sort((a, b) => a - b);
+    r.aykiri = k.length >= 2 && r.ort < k[Math.floor(k.length / 2)] - 0.15;
+  });
+}
+
+async function uyduSekmesi(p, no, yenile = false) {
+  const d = ndviYukle(p);
+  if (yenile) { d.biten.clear(); d.sonuclar = []; }
+  const ciz = (yaz) => { if (no === detayNo) ndviGoster(p, d, null, no, yaz); };
+  if (d.sonuclar.length) ciz("Yeni görüntüler kontrol ediliyor…");
+  else $("icerik").innerHTML = `<div class="reco"><div class="lbl">Sentinel-2 kataloğu taranıyor (son 13 ay)…</div>
     <div class="skel" style="width:60%;height:30px;margin:12px 0"></div><div class="ilerleme"><i id="ilerle"></i></div><div class="meta" id="durumYazi"></div></div>`;
-  const key = parselAnahtar(p);
-  let d = ndviOnbellek.get(key);
-  try {
-    if (!d) { d = { sahneler: await sahneAra(p), sonuclar: [] }; ndviOnbellek.set(key, d); }
-  } catch (e) {
-    if (no === detayNo) $("icerik").innerHTML = `<div class="uyari">Uydu kataloğuna ulaşılamadı (${kacis(e.message)}). İnternet bağlantını kontrol edip tekrar dene.</div>`;
-    return;
+  let kovalar;
+  try { kovalar = await sahneAra(p); }
+  catch (e) {
+    if (no !== detayNo) return;
+    if (d.sonuclar.length) return ciz("Katalog şu an yanıt vermiyor; kayıtlı sonuçlar gösteriliyor.");
+    $("icerik").innerHTML = `<div class="uyari">Uydu kataloğuna ulaşılamadı (${kacis(e.message)}). İnternet bağlantını kontrol edip tekrar dene.</div>`; return;
   }
-  if (no !== detayNo) return;
-  if (!d.sahneler.length) { $("icerik").innerHTML = `<div class="uyari">Son 13 ayda bu tarla için bulutsuz Sentinel-2 sahnesi bulunamadı.</div>`; return; }
-
-  if (!d.bitti) {
-    const islenecek = d.sahneler.slice(0, 36).filter(s => !d.sonuclar.some(r => r.tarih === s.properties.datetime.slice(0, 10)));
-    let i = 0, biten = d.sonuclar.length, hata = 0, sonHata = "";
-    const toplam = biten + islenecek.length;
-    const isci = async () => {
-      while (i < islenecek.length) {
-        const s = islenecek[i++];
-        try { const r = await sahneNdvi(s, p); if (r.kapsama >= 0.6) d.sonuclar.push(r); }
-        catch (e) { hata++; sonHata = e.message; }
-        biten++;
-        if (no === detayNo && $("ilerle")) {
-          $("ilerle").style.width = (100 * biten / toplam) + "%";
-          $("durumYazi").textContent = `${biten}/${toplam} sahne işlendi · ${d.sonuclar.length} bulutsuz görüntü`;
-        }
+  const bugunKova = kovaNo(new Date().toISOString());
+  const is = kovalar.filter(k => !d.biten.has(k.kova));
+  let i = 0, biten = 0, sonCizim = 0;
+  const isci = async () => {
+    while (i < is.length) {
+      const k = is[i++];
+      for (const s of k.adaylar) {
+        try {
+          const r = await sahneNdvi(s, p);
+          if (r.kapsama >= 0.6 && !isNaN(r.ort)) {
+            const v = [...r.degerler].filter(x => !isNaN(x)), pay = (f) => 100 * v.filter(f).length / v.length;
+            haritaBellek.set(s.id, r);
+            d.sonuclar = d.sonuclar.filter(x => x.tarih !== r.tarih);
+            d.sonuclar.push({ id: s.id, tarih: r.tarih, bulut: r.bulut, ort: r.ort, sapma: r.sapma, kapsama: r.kapsama,
+              zon: [pay(x => x < 0.3), pay(x => x >= 0.3 && x < 0.6), pay(x => x >= 0.6)], sahne: s });
+            break;
+          }
+        } catch {}
       }
-    };
-    await Promise.all([isci(), isci(), isci(), isci()]);
-    if (!d.sonuclar.length && hata) {
-      ndviOnbellek.delete(key);
-      if (no === detayNo) $("icerik").innerHTML = `<div class="uyari">Uydu görüntüleri okunamadı (${kacis(sonHata)}). Tarayıcı uydu sunucusuna erişemiyor olabilir; biraz sonra tekrar dene.</div>`;
-      return;
+      if (k.kova < bugunKova - 1) d.biten.add(k.kova);   // son 2 kova yeni sahne gelebileceği için açık kalır
+      biten++;
+      if (no !== detayNo) continue;
+      if ($("ilerle")) { $("ilerle").style.width = (100 * biten / is.length) + "%"; }
+      if ($("durumYazi")) $("durumYazi").textContent = `${biten}/${is.length} dönem işlendi · ${d.sonuclar.length} bulutsuz görüntü`;
+      if (d.sonuclar.length && Date.now() - sonCizim > 2500) { sonCizim = Date.now(); d.sonuclar.sort((a, b) => a.tarih.localeCompare(b.tarih)); ciz(`${biten}/${is.length} dönem işlendi…`); }
     }
-    d.sonuclar.sort((a, b) => a.tarih.localeCompare(b.tarih));
-    d.bitti = true;
-  }
+  };
+  await Promise.all([isci(), isci(), isci(), isci(), isci(), isci()]);
+  d.sonuclar.sort((a, b) => a.tarih.localeCompare(b.tarih));
+  d.guncelleme = new Date().toISOString(); ndviSakla(p, d);
   if (no !== detayNo) return;
-  if (!d.sonuclar.length) { $("icerik").innerHTML = `<div class="uyari">Tarlanın üzerinde bulutsuz görüntü bulunamadı. Daha sonra tekrar dene.</div>`; return; }
-  ndviGoster(p, d, d.sonuclar.length - 1, no);
+  if (!d.sonuclar.length) { $("icerik").innerHTML = `<div class="uyari">Son 13 ayda tarlanın üzerinde bulutsuz Sentinel-2 görüntüsü bulunamadı.</div>`; return; }
+  ciz(null);
 }
 
 function ndviYorum(s, dn) {
   const o = s.ort;
-  let durum = o < 0.2 ? "Çok seyrek / çıplak toprak" : o < 0.35 ? "Seyrek bitki örtüsü" : o < 0.5 ? "Orta yoğunlukta bitki örtüsü" : o < 0.65 ? "İyi gelişmiş bitki örtüsü" : "Çok yoğun, sağlıklı bitki örtüsü";
+  const durum = o < 0.2 ? "Çok seyrek / çıplak toprak" : o < 0.35 ? "Seyrek bitki örtüsü" : o < 0.5 ? "Orta yoğunlukta bitki örtüsü" : o < 0.65 ? "İyi gelişmiş bitki örtüsü" : "Çok yoğun, sağlıklı bitki örtüsü";
   const notlar = [];
-  if (dn.kc <= 0.4 && o < 0.35) notlar.push("Kış döneminde buğdayın düşük NDVI vermesi normaldir; ilkbaharda hızla yükselmesi beklenir.");
+  if (dn.kc <= 0.4 && dn.kc > 0 && o < 0.35) notlar.push("Kış döneminde buğdayın düşük NDVI vermesi normaldir; ilkbaharda hızla yükselmesi beklenir.");
   if (s.sapma > 0.1) notlar.push("Tarla içinde belirgin fark var. Kırmızı/sarı bölgelerde su, besin ya da çıkış sorunu olabilir; yerinde kontrol et.");
   return { durum, notlar };
 }
 
-function ndviGoster(p, d, idx, no) {
-  const s = d.sonuclar[idx], dn = gelisim(ekimTarihi(p.ekim), new Date(s.tarih));
+let ndviSecili = null;
+async function ndviGoster(p, d, tarih, no, durumYazi) {
+  aykiriIsaretle(d.sonuclar);
+  const gecerli = d.sonuclar.filter(r => !r.aykiri);
+  if (!gecerli.length) return;
+  if (tarih) ndviSecili = tarih;
+  const s = d.sonuclar.find(r => r.tarih === (tarih || ndviSecili)) || gecerli.at(-1);
+  ndviSecili = s.tarih;
+  const dn = gelisim(ekimTarihi(p.ekim, new Date(s.tarih)), new Date(s.tarih));
   const { durum, notlar } = ndviYorum(s, dn);
-  const v = [...s.degerler].filter(x => !isNaN(x));
-  const pay = (f) => 100 * v.filter(f).length / v.length;
-  const dus = pay(x => x < 0.3), orta = pay(x => x >= 0.3 && x < 0.6), yuk = pay(x => x >= 0.6);
+  const [dus, orta, yuk] = s.zon;
   const t = (x) => new Date(x).toLocaleDateString("tr-TR", { day: "numeric", month: "long", year: "numeric" });
-  const renk = `rgb(${ndviRenk(s.ort).join(",")})`;
+  const renk = `rgb(${ndviRenk(s.ort).join(",")})`, aykiriSay = d.sonuclar.length - gecerli.length;
+  const zirve = gecerli.reduce((a, b) => b.ort > a.ort ? b : a);
   $("icerik").innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px">
+      <div class="meta" style="margin:0">${durumYazi ? `<span style="color:var(--accent)">● ${kacis(durumYazi)}</span>` : d.guncelleme ? "Son kontrol: " + new Date(d.guncelleme).toLocaleString("tr-TR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}</div>
+      <button class="hesapbtn" id="ndviYenile" ${durumYazi ? "disabled" : ""}>↻ Yenile</button></div>
     <div class="reco">
-      <div class="lbl">Bitki sağlığı (NDVI) · ${t(s.tarih)}${idx === d.sonuclar.length - 1 ? " · en son" : ""}</div>
+      <div class="lbl">Bitki sağlığı (NDVI) · ${t(s.tarih)}${s === gecerli.at(-1) ? " · en son" : ""}${s.aykiri ? " · ⚠ şüpheli ölçüm" : ""}</div>
       <div class="big"><b style="color:${renk}">${s.ort.toFixed(2)}</b><span>ortalama NDVI · tarla içi sapma ±${s.sapma.toFixed(2)}</span></div>
       <div class="verdict">${durum}</div>
       ${notlar.map(n => `<div class="why">${n}</div>`).join("")}
@@ -1007,17 +1132,101 @@ function ndviGoster(p, d, idx, no) {
       <div class="zlbl"><span>Zayıf %${dus.toFixed(0)}</span><span>Orta %${orta.toFixed(0)}</span><span>Güçlü %${yuk.toFixed(0)}</span></div>
       <div class="ndvi-legend"><span>0</span><div class="bar"></div><span>0.8+</span></div>
     </div>
-    <div class="chartbox"><p class="h">NDVI zaman serisi · noktaya tıklayınca o günün haritası açılır</p><canvas id="grafik"></canvas></div>
-    <div class="note">Kaynak: Copernicus Sentinel-2 L2A (10 m), Earth Search / AWS. Bulut, gölge, su ve kar pikselleri sahne sınıflandırması (SCL) ile elenir; tarlanın %60'ından azı görünen sahneler kullanılmaz.
-      ${d.sonuclar.length} bulutsuz görüntü, son ${d.sahneler.length} sahne içinden.</div>`;
-  ndviCiz(s);
-  grafikKur({ type: "line", data: { labels: d.sonuclar.map(r => new Date(r.tarih).toLocaleDateString("tr-TR", { day: "numeric", month: "short", year: "2-digit" })),
-    datasets: [{ label: "Ortalama NDVI", data: d.sonuclar.map(r => +r.ort.toFixed(3)), borderColor: "#7bd389", backgroundColor: "#7bd389", tension: .3, borderWidth: 2,
-      pointRadius: d.sonuclar.map((_, i) => i === idx ? 6 : 3), pointBackgroundColor: d.sonuclar.map(r => `rgb(${ndviRenk(r.ort).join(",")})`) }] } },
-    { label: (c) => "NDVI " + c.parsed.y + " · bulut %" + Math.round(d.sonuclar[c.dataIndex].bulut) });
-  grafik.options.scales.y.max = 1; grafik.options.scales.y.beginAtZero = true;
-  grafik.options.onClick = (_, el) => { if (el.length) ndviGoster(p, d, el[0].index, no); };
+    <div class="kpis">
+      <div class="kpi"><span>Son 13 ayın zirvesi</span><b>${zirve.ort.toFixed(2)} <small>${new Date(zirve.tarih).toLocaleDateString("tr-TR", { day: "numeric", month: "short", year: "2-digit" })}</small></b></div>
+      <div class="kpi"><span>Bulutsuz görüntü</span><b>${gecerli.length} <small>${aykiriSay ? aykiriSay + " şüpheli elendi" : "adet"}</small></b></div>
+    </div>
+    <div class="chartbox"><p class="h">NDVI zaman serisi · noktaya tıkla, o günün haritası açılsın</p><canvas id="grafik"></canvas></div>
+    <div class="note">Kaynak: Copernicus Sentinel-2 L2A (10 m), Earth Search / AWS. Her 8 günlük dönemde en az bulutlu görüntü kullanılır; bulut, gölge, su ve kar pikselleri
+      sahne sınıflandırmasıyla (SCL) elenir, tarlanın %60'ından azı görünen görüntüler atlanır. Komşu ölçümlerden 0.15'ten fazla düşük değerler (pus, kar kaçağı) şüpheli sayılır ve grafikte gri gösterilir.
+      Sonuçlar bu tarayıcıda saklanır; “Yenile” tüm geçmişi yeniden hesaplar.</div>`;
+  $("ndviYenile").onclick = () => uyduSekmesi(p, ++detayNo, true);
+  const etiket = (r) => new Date(r.tarih).toLocaleDateString("tr-TR", { day: "numeric", month: "short", year: "2-digit" });
+  grafikKur({ type: "line", data: { labels: d.sonuclar.map(etiket), datasets: [
+    { label: "Ortalama NDVI", data: d.sonuclar.map(r => r.aykiri ? null : +r.ort.toFixed(3)), spanGaps: true, borderColor: "#7bd389", tension: .3, borderWidth: 2,
+      pointRadius: d.sonuclar.map(r => r === s ? 6 : 3), pointBackgroundColor: d.sonuclar.map(r => `rgb(${ndviRenk(r.ort).join(",")})`) },
+    { label: "Şüpheli", data: d.sonuclar.map(r => r.aykiri ? +r.ort.toFixed(3) : null), showLine: false, pointRadius: 4, pointStyle: "crossRot", borderColor: "#8a9a90", backgroundColor: "#8a9a90" } ] } },
+    { label: (c) => c.dataset.label + " " + c.parsed.y + " · bulut %" + Math.round(d.sonuclar[c.dataIndex].bulut) });
+  grafik.options.scales.y.max = 1;
+  grafik.options.onClick = (_, el) => { if (el.length) ndviGoster(p, d, d.sonuclar[el[0].index].tarih, no); };
   grafik.update();
+  // Harita katmanı: piksel verisi bellekte yoksa o sahneyi yeniden oku
+  let r = haritaBellek.get(s.id);
+  if (!r && s.sahne) { try { r = await sahneNdvi(s.sahne, p); haritaBellek.set(s.id, r); } catch {} }
+  if (r && no === detayNo && aktifSekme === "uydu" && ndviSecili === s.tarih) ndviCiz(r);
+}
+
+/* ===== 9d. Parsel raporu (PDF) ===== */
+function haritaGoruntusu() {
+  return new Promise(res => {
+    harita.once("render", () => { try { res(harita.getCanvas().toDataURL("image/jpeg", 0.85)); } catch { res(null); } });
+    harita.triggerRepaint();
+    setTimeout(() => res(null), 3000);
+  });
+}
+function ndviSvg(l) {
+  if (l.length < 2) return "";
+  const W = 640, H = 150, x0 = Date.parse(l[0].tarih), x1 = Date.parse(l.at(-1).tarih);
+  const X = (t) => 30 + (W - 40) * (Date.parse(t) - x0) / (x1 - x0 || 1), Y = (v) => H - 20 - (H - 30) * Math.max(0, v);
+  const yol = l.map((r, i) => (i ? "L" : "M") + X(r.tarih).toFixed(1) + " " + Y(r.ort).toFixed(1)).join(" ");
+  const ay = (t) => new Date(t).toLocaleDateString("tr-TR", { month: "short", year: "2-digit" });
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px">
+    ${[0, 0.25, 0.5, 0.75, 1].map(v => `<line x1="30" x2="${W - 10}" y1="${Y(v)}" y2="${Y(v)}" stroke="#ddd"/><text x="2" y="${Y(v) + 4}" font-size="10" fill="#666">${v}</text>`).join("")}
+    <path d="${yol}" fill="none" stroke="#2e7d46" stroke-width="2"/>
+    ${l.map(r => `<circle cx="${X(r.tarih)}" cy="${Y(r.ort)}" r="2.5" fill="rgb(${ndviRenk(r.ort).join(",")})"/>`).join("")}
+    <text x="30" y="${H - 4}" font-size="10" fill="#666">${ay(l[0].tarih)}</text><text x="${W - 10}" y="${H - 4}" font-size="10" fill="#666" text-anchor="end">${ay(l.at(-1).tarih)}</text></svg>`;
+}
+async function raporOlustur(p) {
+  const pencereR = window.open("", "_blank");
+  if (!pencereR) return bildir("Rapor penceresi açılamadı; açılır pencerelere izin ver.");
+  pencereR.document.write("<p style='font-family:sans-serif;padding:24px'>Rapor hazırlanıyor…</p>");
+  const [s, sezonlar, resim] = await Promise.all([
+    p.sonuc ? p.sonuc : haftalikHesap(p).catch(() => null),
+    p.sezonlar?.length ? p.sezonlar : Promise.all([1, 2, 3, 4, 5].map(g => sezon(p, g).catch(() => null))).then(a => a.filter(Boolean)),
+    haritaGoruntusu(),
+  ]);
+  const nd = ndviYukle(p).sonuclar.filter(r => (aykiriIsaretle(ndviYukle(p).sonuclar), !r.aykiri));
+  const t = (d) => new Date(d).toLocaleDateString("tr-TR", { day: "numeric", month: "long", year: "numeric" });
+  const med = (a) => { const b = [...a].sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; };
+  const son = sezonlar[0], dn = gelisim(ekimTarihi(p.ekim), new Date());
+  const satir = (a, b) => `<tr><td>${a}</td><td>${b}</td></tr>`;
+  const html = `<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"><title>Tarım Radar · ${kacis(p.ad)} raporu</title>
+  <style>
+    @page{size:A4;margin:16mm}
+    body{font-family:Inter,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;color:#1a1f1c;font-size:11pt;line-height:1.45;max-width:780px;margin:0 auto;padding:16px}
+    h1{font-size:20pt;margin:0}h2{font-size:13pt;margin:22px 0 8px;color:#2e6b3f;border-bottom:1.5px solid #cfe3d4;padding-bottom:4px}
+    .ust{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #2e6b3f;padding-bottom:8px;margin-bottom:14px}
+    .k{color:#5b6b61;font-size:10pt}table{width:100%;border-collapse:collapse;font-size:10.5pt}td,th{padding:5px 6px;border-bottom:1px solid #e3e8e5;text-align:left}
+    th{background:#f1f6f2}.kutu{border:1.5px solid #2e6b3f;border-radius:8px;padding:12px 14px;margin:8px 0}.buyuk{font-size:18pt;font-weight:700;color:#2e6b3f}
+    img{width:100%;border-radius:6px;border:1px solid #ddd}.iki{display:grid;grid-template-columns:1fr 1fr;gap:16px}.not{font-size:9pt;color:#5b6b61;margin-top:20px}
+    @media print{.yazdir{display:none}}
+    .yazdir{position:fixed;top:12px;right:12px;padding:10px 16px;border:0;border-radius:8px;background:#2e6b3f;color:#fff;font-size:11pt;cursor:pointer}
+  </style></head><body>
+  <button class="yazdir" onclick="print()">PDF olarak kaydet / yazdır</button>
+  <div class="ust"><div><div class="k">Tarım Radar · Parsel sulama raporu</div><h1>${kacis(p.ad)}</h1></div><div class="k">${t(new Date())}</div></div>
+  <div class="iki"><div>${resim ? `<img src="${resim}" alt="Parsel haritası">` : ""}</div>
+  <table>${satir("Alan", p.alan + " dekar")}${satir("Konum", p.lat + ", " + p.lon)}${satir("Ürün", "Buğday (kışlık)")}${satir("Ekim tarihi", t(ekimTarihi(p.ekim)))}
+    ${satir("Gelişim dönemi", dn.ad)}${satir("Toprak", TOPRAK[p.toprak].ad + (p.doku ? ` (kum %${p.doku.kum.toFixed(0)}, mil %${p.doku.mil.toFixed(0)}, kil %${p.doku.kil.toFixed(0)})` : "") + " · " + (p.toprakKaynak || ""))}
+    ${satir("Sulama yöntemi", YONTEM[p.yontem].ad + " (randıman %" + YONTEM[p.yontem].ver * 100 + ")")}</table></div>
+  ${s ? `<h2>Bu hafta</h2><div class="kutu">${s.dn.kc === 0 ? "Ürün dönemi dışında." : s.sulamaTarih
+      ? `<div class="buyuk">${t(s.sulamaTarih)} · ${s.brut.toFixed(0)} mm</div>Tarla için ${m3(s.brut, p)} m³ su önerilir.`
+      : `<div class="buyuk">Önümüzdeki 7 günde sulama gerekmiyor</div>`}
+    <div class="k" style="margin-top:6px">Kök bölgesinde kalan su: ${s.kalan?.toFixed(0) ?? "–"} / ${s.TAW?.toFixed(0) ?? "–"} mm · 7 gün yağış ${s.yagis.toFixed(1)} mm · bitki tüketimi ${s.etc.toFixed(1)} mm</div></div>` : ""}
+  ${sezonlar.length ? `<h2>Sezon beklentisi</h2>
+    <p>Son ${sezonlar.length} sezonun gerçek havasıyla yapılan simülasyona göre bu tarla için orta değer <b>${med(sezonlar.map(x => x.topBrut)).toFixed(0)} mm</b>
+    (~${m3(med(sezonlar.map(x => x.topBrut)), p)} m³) sulama suyu gerekir.</p>
+    <table><tr><th>Sezon</th><th>Sulama sayısı</th><th>İlk sulama</th><th>Toplam</th><th>Tarla için</th></tr>
+    ${sezonlar.map(x => `<tr><td>${x.ekim.getFullYear()}–${x.ekim.getFullYear() + 1}</td><td>${x.sulamalar.length}</td><td>${x.sulamalar[0] ? t(x.sulamalar[0].tarih) : "–"}</td><td>${x.topBrut.toFixed(0)} mm</td><td>${m3(x.topBrut, p)} m³</td></tr>`).join("")}</table>
+    ${son?.sulamalar.length ? `<h2>Geçen sezon sulama takvimi</h2><table><tr><th>#</th><th>Tarih</th><th>Miktar</th><th>Tarla için</th></tr>
+      ${son.sulamalar.map((x, i) => `<tr><td>${i + 1}</td><td>${t(x.tarih)}</td><td>${x.brut.toFixed(0)} mm</td><td>${m3(x.brut, p)} m³</td></tr>`).join("")}</table>` : ""}` : ""}
+  ${nd.length ? `<h2>Bitki sağlığı (NDVI)</h2><p>Son ölçüm <b>${t(nd.at(-1).tarih)}</b>: ortalama NDVI <b>${nd.at(-1).ort.toFixed(2)}</b>, tarla içi sapma ±${nd.at(-1).sapma.toFixed(2)}.
+    Zayıf %${nd.at(-1).zon[0].toFixed(0)} · orta %${nd.at(-1).zon[1].toFixed(0)} · güçlü %${nd.at(-1).zon[2].toFixed(0)}. ${nd.length} bulutsuz görüntü.</p>${ndviSvg(nd)}`
+    : `<h2>Bitki sağlığı (NDVI)</h2><p class="k">NDVI verisi için uygulamada <b>Uydu</b> sekmesini bir kez açman yeterli.</p>`}
+  <div class="not">Yöntem: FAO-56 bitki su ihtiyacı (ET₀ × Kc), günlük kök bölgesi su dengesi; ekimde toprak yarı dolu, yağışın %80'i etkili kabul edilir.
+    Veri: Open-Meteo, ISRIC SoilGrids 2.0, Copernicus Sentinel-2 L2A. Öneriler bilgilendirme amaçlıdır; yerel gözlem ve toprak analiziyle birlikte kullanılmalıdır.</div>
+  </body></html>`;
+  pencereR.document.open(); pencereR.document.write(html); pencereR.document.close();
+  setTimeout(() => { try { pencereR.focus(); pencereR.print(); } catch {} }, 600);
 }
 
 /* ===== 9c. Toprak: SoilGrids ===== */

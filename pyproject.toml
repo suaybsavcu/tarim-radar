@@ -1,0 +1,16 @@
+[project]
+name = "tarim-radar"
+version = "0.3.0"
+description = "Uydu, iklim ve toprak verisiyle parsel bazlı buğday sulama planlama"
+requires-python = ">=3.10"
+dependencies = ["requests>=2.31"]
+
+[project.optional-dependencies]
+model = ["numpy", "pandas", "scikit-learn"]
+dev = ["pytest"]
+
+[tool.setuptools]
+packages = ["tarim_radar"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

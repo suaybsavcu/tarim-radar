@@ -1,0 +1,29 @@
+name: Günlük sulama bildirimi
+
+on:
+  schedule:
+    - cron: "17 4 * * *"   # her gün 07:17 (Türkiye saati)
+  workflow_dispatch:
+    inputs:
+      deneme:
+        description: "Mesaj göndermeden sadece yazdır (1/0)"
+        default: "1"
+
+jobs:
+  bildirim:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install requests
+      - run: python -m tarim_radar.bildirim
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          WHATSAPP_TOKEN: ${{ secrets.WHATSAPP_TOKEN }}
+          WHATSAPP_PHONE_NUMBER_ID: ${{ secrets.WHATSAPP_PHONE_NUMBER_ID }}
+          WHATSAPP_SABLON: ${{ vars.WHATSAPP_SABLON }}
+          SITE_URL: ${{ vars.SITE_URL }}
+          DENEME: ${{ github.event.inputs.deneme || '0' }}

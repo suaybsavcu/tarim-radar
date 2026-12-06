@@ -16,31 +16,47 @@ ve SVR, Linear Regression, Random Forest ile basit yöntemler karşılaştırıl
 - **Uygulama:** https://suaybsavcu.github.io/tarim-radar/app.html
 
 **Uygulamanın yaptıkları:** tarla sınırı çizimi (alan otomatik), SoilGrids'ten toprak dokusu,
-Sentinel-2 NDVI haritası ve zaman serisi, 7 günlük sulama önerisi, geçen sezonun gerçek
-havasıyla FAO-56 günlük su dengesi simülasyonu ve sulama takvimi, isteğe bağlı hesap (Supabase).
+Sentinel-2 NDVI haritası ve 13 aylık zaman serisi, ekimden bugüne günlük su dengesiyle sulama tarihi,
+son 5 sezonun gerçek havasıyla sezon beklentisi, PDF parsel raporu, isteğe bağlı hesap (Supabase) ve WhatsApp uyarısı.
 
 ## Repo Yapısı
 
 ```
 tarim-radar/
-├── docs/                                  # GitHub Pages
-│   ├── index.html                         # tanıtım sitesi
-│   ├── app.html                           # uygulama
-│   └── config.js                          # Supabase ayarları (boşsa yerel mod)
-├── supabase/kurulum.sql                   # veritabanı tablosu + satır güvenliği
-├── notebooks/bugday_verim_tahmini.ipynb   # veri, ön işleme, EDA, modeller
-├── images/                                # rapordaki grafikler
-├── Tarim_Radar_Rapor.pdf                  # model raporu
-├── scripts/hava_cek.py                    # Open-Meteo hava + sulama hesabı
-└── .github/workflows/gunluk_hava.yml      # her sabah otomatik güncelleme
+├── tarim_radar/                 # Python paketi
+│   ├── fao56.py                 # FAO-56 su dengesi + sulama önerisi (web ile birebir aynı)
+│   ├── openmeteo.py             # hava tahmini ve arşiv istemcisi
+│   ├── veritabani.py            # Supabase REST istemcisi (sunucu tarafı)
+│   ├── whatsapp.py              # WhatsApp Cloud API şablon mesajı
+│   ├── bildirim.py              # günlük WhatsApp sulama uyarısı
+│   └── verim_modeli.py          # SVR / Random Forest verim deneyi
+├── tests/                       # pytest
+├── docs/                        # GitHub Pages: index.html, app.html, kvkk.html, config.js
+├── supabase/kurulum.sql         # tablolar + satır güvenliği
+├── notebooks/                   # keşifçi analiz (EDA)
+└── .github/workflows/           # testler + günlük bildirim
 ```
 
-## Hesap sistemini açma (Supabase, ücretsiz)
+```bash
+pip install -e ".[dev,model]"
+pytest                                   # testler
+python -m tarim_radar.verim_modeli yield_df.csv
+DENEME=1 python -m tarim_radar.bildirim  # mesaj göndermeden dener
+```
 
-1. supabase.com'da yeni proje aç.
+## Hesap sistemi (Supabase, ücretsiz)
+
+1. supabase.com → New project.
 2. **SQL Editor**'da `supabase/kurulum.sql` dosyasını çalıştır.
 3. **Authentication → URL Configuration**: Site URL ve Redirect URL olarak uygulama adresini ekle.
 4. **Project Settings → API**: Project URL ve `anon public` anahtarını `docs/config.js` dosyasına yaz.
+
+## WhatsApp bildirimi
+
+1. developers.facebook.com → uygulama oluştur → WhatsApp ürününü ekle; telefon numarası kimliği ve kalıcı erişim belirteci al.
+2. WhatsApp Manager'da `sulama_uyarisi` şablonunu (Utility, Türkçe, 5 değişken) oluştur ve onaylat; metni `tarim_radar/whatsapp.py` içinde.
+3. GitHub → Settings → Secrets: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`.
+4. Actions → "Günlük sulama bildirimi" → Run workflow (deneme = 1) ile kontrol et.
 
 ## Veri kaynakları
 
