@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import os
 import time
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -203,11 +204,14 @@ def olustur(sezon_sayisi: int = 5, cikti: Path = VERI) -> None:
     bas, son = araliklar[-1][0], araliklar[0][1]
     ilce_satir, gunluk, ozet = [], [], []
     onbellek, basarisiz, yeni_toprak = toprak_onbellegi(), 0, []
+    baslangic, toprak_butce = time.monotonic(), float(os.environ.get("TOPRAK_SURE_SN", "420"))
     for ad, lat, lon in ILCELER:
         doku = onbellek.get(ad)
         if doku is None:
-            # art arda 3 ilçede hiç veri alınamazsa toprak servisini atla (varsayılan doku kullanılır)
-            doku = toprak_getir(lat, lon, oturum) if basarisiz < 3 else Doku(float("nan"), float("nan"), float("nan"), "Varsayılan (SoilGrids yanıt vermedi)")
+            # art arda 3 başarısızlıkta ya da süre bütçesi dolunca toprak servisini atla (varsayılan doku kullanılır)
+            sure_doldu = time.monotonic() - baslangic > toprak_butce
+            doku = toprak_getir(lat, lon, oturum) if basarisiz < 3 and not sure_doldu \
+                else Doku(float("nan"), float("nan"), float("nan"), "Varsayılan (SoilGrids yanıt vermedi)")
             basarisiz = basarisiz + 1 if doku.kum != doku.kum else 0
             if doku.kum == doku.kum:
                 yeni_toprak.append({"ilce": ad, "toprak_enlem": doku.enlem, "toprak_boylam": doku.boylam, "kum_yuzde": round(doku.kum, 2),
