@@ -222,6 +222,7 @@ def olustur(sezon_sayisi: int = 5, cikti: Path = VERI) -> None:
                            "kil_yuzde": round(doku.kil, 1), "toprak_sinifi": p.toprak, "taw_mm": p.taw, "toprak_kaynagi": doku.kaynak,
                            "toprak_enlem": doku.enlem if doku.enlem is not None else lat,
                            "toprak_boylam": doku.boylam if doku.boylam is not None else lon})
+        time.sleep(3)  # Open-Meteo ücretsiz kullanım sınırına takılmamak için
         arsiv = openmeteo.arsiv(lat, lon, bas, son, oturum, ek_gunluk="temperature_2m_max,temperature_2m_min")
         for ekim, hasat in araliklar:
             s, o = sezon_satirlari(ad, p, ekim, hasat, arsiv)
