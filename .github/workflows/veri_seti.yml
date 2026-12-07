@@ -1,0 +1,36 @@
+name: CSV veri setini güncelle
+
+on:
+  workflow_dispatch:
+    inputs:
+      sezon:
+        description: "Kaç tamamlanmış sezon"
+        default: "5"
+  schedule:
+    - cron: "23 3 2 7 *"   # her yıl 2 Temmuz: hasat sonrası yeni sezon eklenir
+
+permissions:
+  contents: write
+
+jobs:
+  veri:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install requests pandas scikit-learn kagglehub
+      - name: Verim verisi (Kaggle / FAO)
+        continue-on-error: true
+        run: python -m tarim_radar.veri_seti --sadece verim
+      - name: Diyarbakır iklim, toprak ve su dengesi
+        run: python -m tarim_radar.veri_seti --sadece iklim --sezon ${{ github.event.inputs.sezon || '5' }}
+      - name: Repoya kaydet
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/*.csv data/ham/*.csv 2>/dev/null || true
+          git diff --cached --quiet || git commit -m "CSV veri seti güncellendi"
+          git push

@@ -2,11 +2,13 @@
 
 notebooks/bugday_verim_tahmini.ipynb'deki deneyin yeniden çalıştırılabilir hali.
 
-    python -m tarim_radar.verim_modeli yield_df.csv
+    python -m tarim_radar.verim_modeli                     # repodaki data/bugday_verim_temiz.csv
+    python -m tarim_radar.verim_modeli yield_df.csv        # Kaggle'ın ham dosyası
 """
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -95,8 +97,13 @@ def basit_yontemler(df: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(satirlar).round(3)
 
 
-def main(yol: str) -> None:
-    df = temizle(pd.read_csv(yol))
+VARSAYILAN = Path(__file__).resolve().parent.parent / "data" / "bugday_verim_temiz.csv"
+
+
+def main(yol: str | Path = VARSAYILAN) -> None:
+    df = pd.read_csv(yol)
+    if "Item" in df.columns:   # ham Kaggle dosyası verildiyse önce temizle
+        df = temizle(df)
     print(f"Temiz veri: {len(df)} satır, {df['Area'].nunique()} ülke\n")
     print(pd.concat([karsilastir(df), basit_yontemler(df)]).to_string(index=False))
     print("\nÜlke bilgisi olmadan:")
@@ -104,4 +111,4 @@ def main(yol: str) -> None:
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else "yield_df.csv")
+    main(sys.argv[1] if len(sys.argv) > 1 else VARSAYILAN)

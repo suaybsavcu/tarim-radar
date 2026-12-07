@@ -19,9 +19,9 @@ def tahmin(lat: float, lon: float, oturum: requests.Session | None = None) -> di
     return r.json()
 
 
-def arsiv(lat: float, lon: float, bas: date, son: date, oturum: requests.Session | None = None) -> dict:
+def arsiv(lat: float, lon: float, bas: date, son: date, oturum: requests.Session | None = None, ek_gunluk: str = "") -> dict:
     r = (oturum or requests).get(ARSIV_URL, params={
-        "latitude": lat, "longitude": lon, "daily": GUNLUK,
+        "latitude": lat, "longitude": lon, "daily": GUNLUK + ("," + ek_gunluk if ek_gunluk else ""),
         "start_date": bas.isoformat(), "end_date": son.isoformat(), "timezone": "Europe/Istanbul",
     }, timeout=60)
     r.raise_for_status()
