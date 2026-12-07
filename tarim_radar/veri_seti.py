@@ -46,6 +46,8 @@ class Doku:
     mil: float
     kil: float
     kaynak: str
+    enlem: float | None = None   # toprak örneğinin alındığı nokta (ilçe merkezi kentsel olabilir)
+    boylam: float | None = None
 
     @property
     def sinif(self) -> str:
@@ -76,16 +78,71 @@ def doku_hesapla(yanit: dict) -> Doku:
     return Doku(100 * deger["sand"] / t, 100 * deger["silt"] / t, 100 * deger["clay"] / t, "SoilGrids 2.0")
 
 
-def toprak_getir(lat: float, lon: float, oturum: requests.Session) -> Doku:
+TOPRAK_ONBELLEK = VERI / "ilce_toprak.csv"
+
+
+def toprak_onbellegi(yol: Path = TOPRAK_ONBELLEK) -> dict[str, Doku]:
+    """Daha önce SoilGrids'ten alınmış ilçe dokuları (toprak dokusu yıllar içinde değişmez)."""
+    if not yol.exists():
+        return {}
+    with yol.open(encoding="utf-8") as f:
+        return {r["ilce"]: Doku(float(r["kum_yuzde"]), float(r["mil_yuzde"]), float(r["kil_yuzde"]), r["toprak_kaynagi"],
+                                float(r["toprak_enlem"]), float(r["toprak_boylam"]))
+                for r in csv.DictReader(f)}
+
+
+SOILGRIDS_VRT = "/vsicurl/https://files.isric.org/soilgrids/latest/data/{p}/{p}_{d}_mean.vrt"
+IGH = "+proj=igh +lat_0=0 +lon_0=0 +datum=WGS84 +units=m +no_defs"
+# İlçe merkezi kentsel alandaysa (SoilGrids kentleri maskeler) çevredeki noktalar denenir (~4-5 km)
+KAYMA = [(0, 0), (-0.04, 0), (0, 0.05), (0.04, 0), (0, -0.05), (-0.04, 0.05), (-0.04, -0.05), (0.04, 0.05), (0.04, -0.05)]
+
+
+def toprak_harita(lat: float, lon: float) -> Doku:
+    """SoilGrids haritalarından (bulut-optimize raster) doğrudan nokta değeri okur."""
+    import rasterio
+    from pyproj import Transformer
+
+    x, y = Transformer.from_crs("EPSG:4326", IGH, always_xy=True).transform(lon, lat)
+    deger = {}
+    with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_HTTP_TIMEOUT="30", GDAL_HTTP_MAX_RETRY="3"):
+        for ozellik in ("clay", "sand", "silt"):
+            top = ag = 0.0
+            for d, kalinlik in KALINLIK.items():
+                with rasterio.open(SOILGRIDS_VRT.format(p=ozellik, d=d)) as ds:
+                    v = float(next(ds.sample([(x, y)]))[0])
+                    if ds.nodata is not None and v == ds.nodata or v <= 0:
+                        continue
+                top += v * kalinlik
+                ag += kalinlik
+            if not ag:
+                raise ValueError("toprak verisi yok")
+            deger[ozellik] = top / ag
+    t = sum(deger.values())
+    return Doku(100 * deger["sand"] / t, 100 * deger["silt"] / t, 100 * deger["clay"] / t, "SoilGrids 2.0", lat, lon)
+
+
+def toprak_rest(lat: float, lon: float, oturum: requests.Session) -> Doku:
     params = [("lon", lon), ("lat", lat), ("value", "mean")] + [("property", p) for p in ("clay", "sand", "silt")] \
         + [("depth", d) for d in KALINLIK]
-    for deneme in range(3):
-        try:
-            r = oturum.get(SOILGRIDS, params=params, timeout=60)
-            r.raise_for_status()
-            return doku_hesapla(r.json())
-        except (requests.RequestException, ValueError, KeyError):
-            time.sleep(15 * (deneme + 1))
+    r = oturum.get(SOILGRIDS, params=params, timeout=20)
+    r.raise_for_status()
+    d = doku_hesapla(r.json())
+    d.enlem, d.boylam = lat, lon
+    return d
+
+
+def toprak_getir(lat: float, lon: float, oturum: requests.Session) -> Doku:
+    """Önce harita dosyasından, olmazsa REST servisinden; merkezde veri yoksa çevredeki noktalardan."""
+    for dy, dx in KAYMA:
+        la, lo = round(lat + dy, 4), round(lon + dx, 4)
+        for kaynak in (lambda: toprak_harita(la, lo), lambda: toprak_rest(la, lo, oturum)):
+            try:
+                return kaynak()
+            except ValueError:
+                break          # bu noktada veri yok (kentsel alan / su) → sonraki noktayı dene
+            except Exception as e:  # ağ hatası → diğer kaynağı dene
+                print(f"  toprak ({la}, {lo}): {type(e).__name__}: {str(e)[:120]}")
+                time.sleep(3)
     return Doku(float("nan"), float("nan"), float("nan"), "Varsayılan (SoilGrids yanıt vermedi)")
 
 
@@ -145,20 +202,32 @@ def olustur(sezon_sayisi: int = 5, cikti: Path = VERI) -> None:
     araliklar = sezonlar(sezon_sayisi)
     bas, son = araliklar[-1][0], araliklar[0][1]
     ilce_satir, gunluk, ozet = [], [], []
-    for i, (ad, lat, lon) in enumerate(ILCELER):
-        if i:
-            time.sleep(13)  # SoilGrids: dakikada en fazla 5 istek
-        doku = toprak_getir(lat, lon, oturum)
+    onbellek, basarisiz, yeni_toprak = toprak_onbellegi(), 0, []
+    for ad, lat, lon in ILCELER:
+        doku = onbellek.get(ad)
+        if doku is None:
+            # art arda 3 ilçede hiç veri alınamazsa toprak servisini atla (varsayılan doku kullanılır)
+            doku = toprak_getir(lat, lon, oturum) if basarisiz < 3 else Doku(float("nan"), float("nan"), float("nan"), "Varsayılan (SoilGrids yanıt vermedi)")
+            basarisiz = basarisiz + 1 if doku.kum != doku.kum else 0
+            if doku.kum == doku.kum:
+                yeni_toprak.append({"ilce": ad, "toprak_enlem": doku.enlem, "toprak_boylam": doku.boylam, "kum_yuzde": round(doku.kum, 2),
+                                    "mil_yuzde": round(doku.mil, 2), "kil_yuzde": round(doku.kil, 2), "toprak_kaynagi": doku.kaynak})
         p = fao56.Parsel(id=ad, ad=ad, lat=lat, lon=lon, alan=1, toprak="killi_tinli" if doku.kum != doku.kum else doku.sinif,
                          yontem=YONTEM, ekim=EKIM)
         ilce_satir.append({"ilce": ad, "enlem": lat, "boylam": lon, "kum_yuzde": round(doku.kum, 1), "mil_yuzde": round(doku.mil, 1),
-                           "kil_yuzde": round(doku.kil, 1), "toprak_sinifi": p.toprak, "taw_mm": p.taw, "toprak_kaynagi": doku.kaynak})
+                           "kil_yuzde": round(doku.kil, 1), "toprak_sinifi": p.toprak, "taw_mm": p.taw, "toprak_kaynagi": doku.kaynak,
+                           "toprak_enlem": doku.enlem if doku.enlem is not None else lat,
+                           "toprak_boylam": doku.boylam if doku.boylam is not None else lon})
         arsiv = openmeteo.arsiv(lat, lon, bas, son, oturum, ek_gunluk="temperature_2m_max,temperature_2m_min")
         for ekim, hasat in araliklar:
             s, o = sezon_satirlari(ad, p, ekim, hasat, arsiv)
             gunluk += s
             ozet.append(o)
         print(f"{ad}: {p.toprak}, {len(araliklar)} sezon")
+    if yeni_toprak:   # toprak dokusu değişmez: bir kez alınanı sakla, sonraki çalıştırmalarda tekrar sorma
+        eski = [{"ilce": k, "toprak_enlem": v.enlem, "toprak_boylam": v.boylam, "kum_yuzde": v.kum, "mil_yuzde": v.mil,
+                 "kil_yuzde": v.kil, "toprak_kaynagi": v.kaynak} for k, v in onbellek.items()]
+        yaz(TOPRAK_ONBELLEK, eski + yeni_toprak)
     yaz(cikti / "ilceler.csv", ilce_satir)
     yaz(cikti / "gunluk_su_dengesi.csv", sorted(gunluk, key=lambda r: (r["ilce"], r["tarih"])))
     yaz(cikti / "sezon_ozeti.csv", sorted(ozet, key=lambda r: (r["ilce"], r["sezon"])))

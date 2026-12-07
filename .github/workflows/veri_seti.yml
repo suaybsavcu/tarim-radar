@@ -15,13 +15,13 @@ permissions:
 jobs:
   veri:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install requests pandas scikit-learn kagglehub
+      - run: pip install requests pandas scikit-learn kagglehub rasterio pyproj
       - name: Verim verisi (Kaggle / FAO)
         continue-on-error: true
         run: python -m tarim_radar.veri_seti --sadece verim
@@ -31,6 +31,6 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add data/*.csv data/ham/*.csv 2>/dev/null || true
+          git add data/ 2>/dev/null || true
           git diff --cached --quiet || git commit -m "CSV veri seti güncellendi"
           git push
