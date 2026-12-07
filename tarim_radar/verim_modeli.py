@@ -2,7 +2,7 @@
 
 notebooks/bugday_verim_tahmini.ipynb'deki deneyin yeniden çalıştırılabilir hali.
 
-    python -m tarim_radar.verim_modeli                     # repodaki data/bugday_verim_temiz.csv
+    python -m tarim_radar.verim_modeli                     # repodaki data/archive_a/yield_df.csv
     python -m tarim_radar.verim_modeli yield_df.csv        # Kaggle'ın ham dosyası
 """
 from __future__ import annotations
@@ -97,7 +97,7 @@ def basit_yontemler(df: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(satirlar).round(3)
 
 
-VARSAYILAN = Path(__file__).resolve().parent.parent / "data" / "bugday_verim_temiz.csv"
+VARSAYILAN = Path(__file__).resolve().parent.parent / "data" / "archive_a" / "yield_df.csv"
 
 
 def main(yol: str | Path = VARSAYILAN) -> None:
