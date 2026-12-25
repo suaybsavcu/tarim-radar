@@ -82,6 +82,9 @@ def calistir() -> int:
             except RuntimeError as e:
                 print(f"Parsel {p.id}: {e}")
                 hata += 1
+            except requests.RequestException as e:
+                print(f"Parsel {p.id}: mesaj gönderilemedi ya da kaydedilemedi ({type(e).__name__})")
+                hata += 1
 
     print(f"Gönderilen: {gonderilen} · hata: {hata}")
     return 1 if hata and not gonderilen else 0

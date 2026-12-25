@@ -65,3 +65,19 @@ def test_bozuk_parsel_kaydi_digerlerini_engellemez(ortam, bozuk):
     parseller.insert(0, {**SATIR, "id": "p0", **bozuk} if "toprak" in bozuk else bozuk)
     assert bildirim.calistir() == 0
     assert len(gonderilen) == 1
+
+
+def test_mesaj_gonderirken_ag_hatasi_kalan_parselleri_durdurmaz(ortam, monkeypatch):
+    parseller, _, kaydedilen = ortam
+    parseller.append({**SATIR, "id": "p2"})
+
+    class Wa:
+        def __init__(self, *_, **__): self.ilk = True
+        def gonder(self, *_):
+            if self.ilk:
+                self.ilk = False
+                raise requests.ConnectionError("koptu")
+
+    monkeypatch.setattr(bildirim, "WhatsApp", Wa)
+    assert bildirim.calistir() == 0
+    assert [p for p, _ in kaydedilen] == ["p2"]
