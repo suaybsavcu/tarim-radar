@@ -28,6 +28,7 @@ def test_sulama_gereken_parsel_icin_mesaj_gider(monkeypatch, capsys):
         fao56.Donem("Başaklanma", 1.15), 70, 140, 77, yarin, 1, 85.0, "bad"))
     for k, v in {"SUPABASE_URL": "x", "SUPABASE_SERVICE_ROLE_KEY": "y", "DENEME": "1"}.items():
         monkeypatch.setenv(k, v)
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)  # Actions'ta çıktı maskelenir
     assert bildirim.calistir() == 0
     cikti = capsys.readouterr().out
     assert "905321234567" in cikti and "Tarla 1" in cikti and "1.700" in cikti

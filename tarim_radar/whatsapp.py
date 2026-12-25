@@ -32,6 +32,11 @@ def telefon_duzelt(telefon: str) -> str | None:
     return rakam if 11 <= len(rakam) <= 15 else None
 
 
+def telefon_maskele(telefon: str) -> str:
+    """Loglar için: 905321234567 → 90******4567. Repo herkese açık, Actions logları da öyle."""
+    return telefon[:2] + "*" * max(0, len(telefon) - 6) + telefon[-4:]
+
+
 class WhatsApp:
     def __init__(self, token: str, telefon_no_id: str, sablon: str = "sulama_uyarisi", dil: str = "tr", deneme: bool = False):
         self.url = f"https://graph.facebook.com/{API_SURUM}/{telefon_no_id}/messages"
@@ -49,7 +54,10 @@ class WhatsApp:
             },
         }
         if self.deneme:
-            print(f"[deneme] {telefon} ← {parametreler}")
+            if os.environ.get("GITHUB_ACTIONS") == "true":
+                print(f"[deneme] {telefon_maskele(telefon)} ← {len(parametreler)} parametre")
+            else:
+                print(f"[deneme] {telefon} ← {parametreler}")
             return {"deneme": True}
         r = requests.post(self.url, json=govde, headers={"Authorization": f"Bearer {self.token}"}, timeout=30)
         if r.status_code >= 400:
