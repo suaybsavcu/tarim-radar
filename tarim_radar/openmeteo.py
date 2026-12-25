@@ -1,26 +1,25 @@
 """Open-Meteo istemcisi: 7+7 günlük tahmin ve geçmiş hava arşivi."""
 from __future__ import annotations
 
-from datetime import date, timedelta
-
 import time
+from datetime import date, timedelta
 
 import requests
 
 TAHMIN_URL = "https://api.open-meteo.com/v1/forecast"
 ARSIV_URL = "https://archive-api.open-meteo.com/v1/archive"
 GUNLUK = "et0_fao_evapotranspiration,precipitation_sum"
+DENEME_SAYISI = 5
 
 
 def _getir(url: str, params: dict, oturum, zaman_asimi: int) -> dict:
     """429 (çok fazla istek) ve sunucu hatalarında artan bekleme ile 5 kez dener."""
-    for deneme in range(5):
+    for deneme in range(DENEME_SAYISI):
         r = (oturum or requests).get(url, params=params, timeout=zaman_asimi)
-        if r.status_code == 429 or r.status_code >= 500:
+        if r.status_code != 429 and r.status_code < 500:
+            break
+        if deneme < DENEME_SAYISI - 1:  # son denemeden sonra beklemek sonucu değiştirmez
             time.sleep(10 * 2 ** deneme)
-            continue
-        r.raise_for_status()
-        return r.json()
     r.raise_for_status()
     return r.json()
 
