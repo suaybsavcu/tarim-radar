@@ -37,6 +37,15 @@ def telefon_maskele(telefon: str) -> str:
     return telefon[:2] + "*" * max(0, len(telefon) - 6) + telefon[-4:]
 
 
+def hata_ozeti(r: requests.Response) -> str:
+    """Meta'nın hata kodu ve türü. Mesaj metni alıcının numarasını içerebildiği için alınmaz."""
+    try:
+        h = r.json()["error"]
+        return f"kod {h.get('code')}, tür {h.get('type')}"
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return "ayrıntı yok"
+
+
 class WhatsApp:
     def __init__(self, token: str, telefon_no_id: str, sablon: str = "sulama_uyarisi", dil: str = "tr", deneme: bool = False):
         self.url = f"https://graph.facebook.com/{API_SURUM}/{telefon_no_id}/messages"
@@ -61,5 +70,5 @@ class WhatsApp:
             return {"deneme": True}
         r = requests.post(self.url, json=govde, headers={"Authorization": f"Bearer {self.token}"}, timeout=30)
         if r.status_code >= 400:
-            raise RuntimeError(f"WhatsApp hata {r.status_code}: {r.text[:300]}")
+            raise RuntimeError(f"WhatsApp hata {r.status_code}: {hata_ozeti(r)}")
         return r.json()
