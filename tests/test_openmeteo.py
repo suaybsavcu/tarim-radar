@@ -44,3 +44,18 @@ def test_istemci_hatasi_yeniden_denenmez(beklemeler):
     with pytest.raises(requests.HTTPError):
         openmeteo.tahmin(37.9, 40.2, oturum)
     assert len(oturum.istekler) == 1 and beklemeler == []
+
+
+def test_sezon_arsivi_tahmin_penceresinin_bir_gun_oncesinde_biter(beklemeler):
+    oturum = SahteOturum(200)
+    ekim = date.today() - timedelta(days=60)
+    openmeteo.sezon_gunleri(37.9, 40.2, ekim, oturum)
+    _, params = oturum.istekler[0]
+    assert params["start_date"] == ekim.isoformat()
+    assert params["end_date"] == (date.today() - timedelta(days=8)).isoformat()
+
+
+def test_yeni_ekilen_parselde_arsiv_istenmez(beklemeler):
+    oturum = SahteOturum()
+    assert openmeteo.sezon_gunleri(37.9, 40.2, date.today() - timedelta(days=7), oturum) is None
+    assert oturum.istekler == []
