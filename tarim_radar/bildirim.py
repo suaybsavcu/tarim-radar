@@ -57,9 +57,13 @@ def calistir() -> int:
         if not telefon:
             continue
         for satir in db.parseller(profil["user_id"]):
-            p = fao56.Parsel.satirdan(satir)
             try:
+                p = fao56.Parsel.satirdan(satir)
                 o = parsel_onerisi(p, oturum)
+            except (KeyError, TypeError, ValueError) as e:  # bozuk kayıt diğer çiftçilerin uyarısını engellemesin
+                print(f"Parsel {satir.get('id')}: kayıt okunamadı ({type(e).__name__})")
+                hata += 1
+                continue
             except requests.RequestException as e:
                 # İstisna metni istek adresini, yani tarlanın koordinatını içerir; loglar herkese açık.
                 print(f"Parsel {p.id}: hava verisi alınamadı ({type(e).__name__})")

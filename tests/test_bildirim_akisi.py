@@ -57,3 +57,11 @@ def test_hava_verisi_hatasi_koordinati_loglamaz(ortam, monkeypatch, capsys):
     cikti = capsys.readouterr().out
     assert "37.91234" not in cikti and "Dere tarlası" not in cikti
     assert "Parsel p1: hava verisi alınamadı (HTTPError)" in cikti
+
+
+@pytest.mark.parametrize("bozuk", [{"toprak": "bilinmeyen"}, {"id": "p0", "ad": "eksik"}])
+def test_bozuk_parsel_kaydi_digerlerini_engellemez(ortam, bozuk):
+    parseller, gonderilen, _ = ortam
+    parseller.insert(0, {**SATIR, "id": "p0", **bozuk} if "toprak" in bozuk else bozuk)
+    assert bildirim.calistir() == 0
+    assert len(gonderilen) == 1
