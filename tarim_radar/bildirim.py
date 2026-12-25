@@ -61,7 +61,8 @@ def calistir() -> int:
             try:
                 o = parsel_onerisi(p, oturum)
             except requests.RequestException as e:
-                print(f"{p.ad}: hava verisi alınamadı ({e})")
+                # İstisna metni istek adresini, yani tarlanın koordinatını içerir; loglar herkese açık.
+                print(f"Parsel {p.id}: hava verisi alınamadı ({type(e).__name__})")
                 hata += 1
                 continue
             if o.durum != "bad" or not o.sulama_tarihi:
@@ -75,7 +76,7 @@ def calistir() -> int:
                     db.bildirim_kaydet(profil["user_id"], p.id, t)
                 gonderilen += 1
             except RuntimeError as e:
-                print(f"{p.ad}: {e}")
+                print(f"Parsel {p.id}: {e}")
                 hata += 1
 
     print(f"Gönderilen: {gonderilen} · hata: {hata}")
